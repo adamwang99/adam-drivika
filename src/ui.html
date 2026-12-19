@@ -106,6 +106,23 @@ code{background:#eef2f7;padding:2px 6px;border-radius:6px}
 <div id="powerBanner" class="hidden"></div>
 
 <section id="tab-thispc">
+  <div id="safetyBanner" class="card hidden" style="background:#fff4d6;border-color:#e8c96a">
+    <div class="row" style="align-items:center"><div style="flex:1"><b>⚠️ Not protected yet.</b>
+    <span class="hint">Connect a backup store on a different account and mount the read-only backup vault, so one locked account cannot take both copies.</span></div>
+    <button class="btn ghost narrow" onclick="dismissSafetyBanner()">Remind me later</button></div>
+  </div>
+  <div class="card" id="safetyCard">
+    <div class="row" style="align-items:center"><div style="flex:1"><h2 style="margin:0">Safety setup</h2>
+    <div class="hint" id="safetyState">Checking…</div></div><b id="safetyCount" style="flex:0 0 auto"></b></div>
+    <div id="safetySteps" style="margin-top:12px"></div>
+    <div id="safetyWarn" class="notice hidden" style="background:#fff4d6;border-color:#e8c96a"></div>
+  </div>
+  <div class="card">
+    <div class="row" style="align-items:center"><div style="flex:1"><h2 style="margin:0">Connected accounts</h2>
+    <div class="hint">Declared account emails, shown masked, so you can spot when the main store and the backup store are really the same account. Only the masked form and a hash are stored on this machine.</div></div>
+    <button class="btn ghost narrow" onclick="loadAccounts()">Refresh</button></div>
+    <div id="accountsBox" style="margin-top:12px"><div class="hint">Loading accounts…</div></div>
+  </div>
   <div class="card">
     <div class="row" style="align-items:center">
       <div style="flex:1"><h2 style="margin:0">This PC</h2>
@@ -122,6 +139,9 @@ code{background:#eef2f7;padding:2px 6px;border-radius:6px}
       <div class="hint">Give each Drive a short name, for example <code>drive-main</code> or <code>drive-backup</code>. Sign-in happens on Google's own page; credentials stay on this machine and the app never sees your password.</div>
       <label>New Drive name</label>
       <input type="text" id="remoteName" placeholder="drive-main" autocomplete="off">
+      <label>Account email (for duplicate check)</label>
+      <input type="email" id="driveEmail" placeholder="you@gmail.com" autocomplete="off">
+      <div class="hint">Optional, but recommended: only a masked form (ad***15@gmail.com) and a hash are stored on this machine to detect when the main and backup stores are the same account. The full email is never stored or sent anywhere.</div>
       <div class="row" style="margin-top:12px">
         <button class="btn" onclick="connectDrive(false)">Connect read + write</button>
         <button class="btn ghost" onclick="connectDrive(true)">Connect read-only</button>
@@ -134,7 +154,10 @@ code{background:#eef2f7;padding:2px 6px;border-radius:6px}
 
     <div class="card"><h2>Connect Telegram as a spare store</h2>
 <div class="hint">Each private channel becomes one store. Files up to 2 GB per message, 4 GB with Premium; larger files are split automatically. Use a spare account only, as a second or third copy, never your only copy. Get the API ID and API hash at my.telegram.org/apps using that spare account.</div>
-<div class="row"><input id="tgName" placeholder="Store name, e.g. telegram-spare" style="flex:1"><input id="tgApiId" placeholder="API ID" style="flex:1"><input id="tgApiHash" placeholder="API hash" style="flex:2"><button onclick="connectTelegram()">Connect Telegram</button></div></div>
+<label>Account email (for duplicate check)</label>
+<input type="email" id="tgEmail" placeholder="you@gmail.com" autocomplete="off">
+<div class="hint">Optional: only a masked form and a hash are stored on this machine to detect duplicate accounts. The full email is never stored or sent anywhere.</div>
+<div class="row" style="margin-top:12px"><input id="tgName" placeholder="Store name, e.g. telegram-spare" style="flex:1"><input id="tgApiId" placeholder="API ID" style="flex:1"><input id="tgApiHash" placeholder="API hash" style="flex:2"><button onclick="connectTelegram()">Connect Telegram</button></div></div>
 <div class="card">
       <h2>2. Add a transfer pair</h2>
       <label>Source</label>
@@ -264,6 +287,7 @@ code{background:#eef2f7;padding:2px 6px;border-radius:6px}
         </div>
         <div id="mountStatus" class="notice hidden"></div>
       </div>
+      <div id="vaultBanner" class="hidden" style="padding:10px 14px;background:#fff4d6;border-bottom:1px solid var(--line);font-weight:700">🔒 Read-only backup vault — you can view and copy files out, but nothing can be written, moved or deleted here.</div>
       <div class="xp-body" id="exploreList" oncontextmenu="xpMenu(event,'',true,'')"></div>
       <div class="xp-status" id="xpStatus"></div>
     </div>
@@ -298,7 +322,31 @@ code{background:#eef2f7;padding:2px 6px;border-radius:6px}
     <div class="row" style="margin-top:14px"><button class="btn narrow" onclick="saveBackup()">Save profile and enable schedule</button></div>
     <div id="bkMsg" class="msg"></div>
     <div id="bkList" style="margin-top:10px"></div>
-    <div class="notice">A restore test does two things: it compares the source Drive with the backup, and downloads one sample file from the backup to this computer. Run it weekly. The app must be open at the scheduled time; if the computer is off, that run is skipped and the next one proceeds as usual.</div>
+    <div class="notice">A restore test does two things: it compares the source Drive with the backup, and downloads one sample file from the backup to this computer. Run it weekly. With Run at startup below, the app runs in the background from sign-in; if the computer is off at the scheduled time, the backup catches up later the same day.</div>
+  </div>
+
+  <div class="card">
+    <h2>Run at startup</h2>
+    <div class="hint">Start Adam Drivika in the background when you sign in, so scheduled backups run on time even if you never open the interface. If the computer is off at the scheduled time, the backup catches up later the same day once the computer is on and you have signed in.</div>
+    <div class="row" style="margin-top:12px;align-items:center">
+      <span id="autostartState" class="hint">Checking…</span>
+      <button class="btn narrow" id="autostartBtn" onclick="toggleAutostart()">Enable run at startup</button>
+    </div>
+    <div id="autostartMsg" class="msg"></div>
+  </div>
+  <div class="card">
+    <h2>🔒 Backup vault (read-only)</h2>
+    <div class="hint">Mount your backup as its own separate drive that nobody can change: you and your agents can view files and copy them out, but writing, moving and deleting inside the vault are blocked. The scheduled backup itself still writes to the backup store as usual; only the vault drive is read-only.</div>
+    <div class="grid" style="margin-top:6px">
+      <div><label>Backup store or folder to protect</label><div class="row"><input type="text" id="vaultSource" placeholder="drive-backup:MyBackup"><button class="btn ghost narrow" onclick="openPicker('vaultSource')">📂 Browse</button></div></div>
+      <div><label>Vault drive (Windows letter, or folder on Linux/macOS)</label><input type="text" id="vaultTarget" placeholder="Y:"></div>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn narrow" onclick="mountVault()">Mount read-only</button>
+      <button class="btn ghost narrow" onclick="stopVault()">Unmount vault</button>
+      <span id="vaultState" class="hint">Checking…</span>
+    </div>
+    <div id="vaultMsg" class="msg"></div>
   </div>
 </section>
 <section id="tab-agent" class="hidden">
@@ -367,10 +415,10 @@ $("mode").onchange=modeText;modeText();
 async function loadStatus(){try{const s=await api("/api/status");remotes=s.remotes||[];const bv=$("bkVia");if(bv)bv.innerHTML='<option value="">Drive used to read the link (when the source is a link)</option>'+remotes.map(r=>'<option value="'+esc(r)+'">'+esc(r)+'</option>').join("");$("statusBox").innerHTML="<b>Ready</b><br>"+(s.remotes?s.remotes.length:0)+" stores connected";
 $("remotes").innerHTML=remotes.length?remotes.map(r=>`<span class="chip">${esc(r)}: <button onclick="fillPath('source','${esc(r)}:')">as source</button><button onclick="fillPath('dest','${esc(r)}:')">as destination</button></span>`).join(""):'<span class="hint">No Drive connected yet.</span>';
 const via=$("viaRemote");const old=via.value;via.innerHTML='<option value="">— choose a connected Drive —</option>'+remotes.map(r=>`<option value="${esc(r)}">${esc(r)}:</option>`).join("");via.value=remotes.includes(old)?old:(remotes[0]||"");
-}catch(e){$("statusBox").textContent=e.message}}
+}catch(e){$("statusBox").textContent=e.message}renderSafety()}
 function fillPath(id,val){$(id).value=val;$(id).focus()}
-async function connectTelegram(){try{const r=await api("/api/connect-telegram",{method:"POST",body:JSON.stringify({name:$("tgName").value,api_id:$("tgApiId").value,api_hash:$("tgApiHash").value})});alert(r.message||"Telegram connection window opened.")}catch(e){alert(e.message)}}
-async function connectDrive(readonly){const name=$("remoteName").value.trim();if(!name){setMsg("connectMsg","Name the Drive first, for example drive-main.");return}try{const r=await api("/api/connect",{method:"POST",body:JSON.stringify({name,readonly})});setMsg("connectMsg",r.message,true)}catch(e){setMsg("connectMsg",e.message)}}
+async function connectTelegram(confirmDuplicate){try{const r=await api("/api/connect-telegram",{method:"POST",body:JSON.stringify({name:$("tgName").value,api_id:$("tgApiId").value,api_hash:$("tgApiHash").value,email:$("tgEmail").value.trim(),confirm_duplicate:!!confirmDuplicate})});alert(r.message||"Telegram connection window opened.");loadAccounts()}catch(e){if(!confirmDuplicate&&duplicateConfirmRetry(e)){connectTelegram(true);return}alert(e.message.replace(/^DUPLICATE_ACCOUNT:\S+$/,"This is the same account as an existing store. A backup on the same account does not protect you if the account is locked."))}}
+async function connectDrive(readonly,confirmDuplicate){const name=$("remoteName").value.trim();if(!name){setMsg("connectMsg","Name the Drive first, for example drive-main.");return}try{const r=await api("/api/connect",{method:"POST",body:JSON.stringify({name,readonly,email:$("driveEmail").value.trim(),confirm_duplicate:!!confirmDuplicate})});setMsg("connectMsg",r.message,true);loadAccounts()}catch(e){if(!confirmDuplicate&&duplicateConfirmRetry(e)){connectDrive(readonly,true);return}setMsg("connectMsg",e.message.replace(/^DUPLICATE_ACCOUNT:\S+$/,"This is the same account as an existing store. A backup on the same account does not protect you if the account is locked."))}}
 function speedPreset(){$("transfers").value={fast:8,gentle:2,balanced:4}[$("speed").value]||4}
 function addJob(){const job={source:$("source").value.trim(),dest:$("dest").value.trim(),via_remote:$("viaRemote").value,mode:$("mode").value,transfers:Number($("transfers").value||4),speed:$("speed").value,checksum:$("checksum").checked,exclude_secrets:$("excludeSecrets").checked,dry_run:false};
 if(!job.source||!job.dest){setMsg("addMsg","Source or destination is missing.");return}
@@ -397,6 +445,67 @@ tick();powerTimer=setInterval(tick,1000)}
 function cancelPower(){clearInterval(powerTimer);$("powerBanner").classList.add("hidden");$("powerAfter").value=""}
 
 
+
+let autostartOn=false,vaultInfo={source:"",target:"",mounted:false};
+async function loadAutostart(){try{const r=await api("/api/autostart");autostartOn=!!r.enabled;
+$("autostartState").textContent=autostartOn?"Run at startup is ON — backups run in the background from sign-in.":"Run at startup is OFF — backups only run while the app is open.";
+$("autostartBtn").textContent=autostartOn?"Disable run at startup":"Enable run at startup"}catch(e){$("autostartState").textContent=e.message}}
+async function toggleAutostart(){try{const r=await api("/api/autostart",{method:"POST",body:JSON.stringify({enabled:!autostartOn})});setMsg("autostartMsg",r.message,true);loadAutostart()}catch(e){setMsg("autostartMsg",e.message)}}
+async function loadVault(){try{vaultInfo=await api("/api/vault/status");
+if(vaultInfo.source&&!$("vaultSource").value)$("vaultSource").value=vaultInfo.source;
+if(vaultInfo.target&&!$("vaultTarget").value)$("vaultTarget").value=vaultInfo.target;
+$("vaultState").textContent=vaultInfo.mounted?("🔒 Vault mounted read-only at "+vaultInfo.target+" ("+vaultInfo.source+")"):(vaultInfo.source?"Vault not mounted.":"No vault configured yet.");
+updateVaultBanner();renderSafety()}catch(e){$("vaultState").textContent=e.message}}
+async function mountVault(){if(!sameAccountConfirm($("vaultSource").value,""))return;try{const r=await api("/api/vault/mount",{method:"POST",body:JSON.stringify({source:$("vaultSource").value.trim(),target:$("vaultTarget").value.trim()})});setMsg("vaultMsg",r.message,true);loadVault();loadThisPc()}catch(e){setMsg("vaultMsg",e.message)}}
+async function stopVault(){try{const r=await api("/api/vault/stop",{method:"POST",body:"{}"});setMsg("vaultMsg",r.message,true);loadVault();loadThisPc()}catch(e){setMsg("vaultMsg",e.message)}}
+function normVaultPath(x){return (x||"").trim().replace(/\\/g,"/").replace(/\/+$/,"").toLowerCase()}
+function inVault(path){const p=normVaultPath(path);if(!p)return false;
+return [vaultInfo.source,vaultInfo.target].some(b=>{b=normVaultPath(b);return b&&(p===b||p.startsWith(b+"/")||(/^[a-z]:$/.test(b)&&p.startsWith(b)))})}
+function updateVaultBanner(){const b=$("vaultBanner");if(b)b.classList.toggle("hidden",!inVault(exploreCurrent))}
+
+
+let safetyDismissed=false;
+function remoteNameOf(path){const m=/^([A-Za-z][A-Za-z0-9_-]*):/.exec((path||"").trim());return m&&m[1].length>1?m[1]:""}
+function mainRemote(){return (remotes||[]).filter(r=>r!=="adam-virtual")[0]||""}
+function safetyStatus(){
+  const list=(remotes||[]).filter(r=>r!=="adam-virtual");
+  const main=list[0]||"";
+  const vaultRemote=remoteNameOf(vaultInfo.source);
+  const backup=(vaultRemote&&vaultRemote!==main)?vaultRemote:(list[1]||"");
+  const hasBackup=!!backup;
+  const mainAcc=accountOf(main),backupAcc=accountOf(backup);
+  const bothDeclared=!!(mainAcc&&mainAcc.declared&&backupAcc&&backupAcc.declared);
+  const sameEmail=bothDeclared&&mainAcc.email_hash===backupAcc.email_hash;
+  // Step 2 only passes green when both emails are declared and different.
+  // Undeclared emails stay yellow (unverified); the same email is red.
+  const backupDone=hasBackup&&bothDeclared&&!sameEmail;
+  const backupUnverified=hasBackup&&!bothDeclared;
+  const sameAccount=(!!vaultRemote&&!!main&&vaultRemote===main&&list.length<2)||sameEmail;
+  return {mainDone:list.length>=1,backupDone,backupUnverified,sameEmail,vaultDone:!!vaultInfo.mounted,sameAccount,main,backup,vaultRemote};
+}
+function gotoTab(tab){document.querySelector('nav button[data-tab="'+tab+'"]').click()}
+function dismissSafetyBanner(){safetyDismissed=true;$("safetyBanner").classList.add("hidden")}
+function renderSafety(){
+  const st=safetyStatus();const done=[st.mainDone,st.backupDone,st.vaultDone].filter(Boolean).length;
+  const step=(ok,label,btn)=>'<div class="row" style="align-items:center;padding:8px 0;border-bottom:1px solid var(--line)"><span style="font-size:20px;flex:0 0 auto">'+(ok?"✅":"⬜")+'</span><span style="flex:1;text-align:left">'+label+'</span>'+(ok?"":btn)+'</div>';
+  $("safetySteps").innerHTML=
+    step(st.mainDone,"Connect a main store",'<button class="btn narrow" onclick="gotoTab(\'transfer\')">Connect a Drive</button>')
+    +step(st.backupDone,"Connect a backup store on a different account",'<button class="btn narrow" onclick="gotoTab(\'transfer\')">Connect backup store</button>')
+    +step(st.vaultDone,"Mount the read-only backup vault",'<button class="btn narrow" onclick="gotoTab(\'backup\')">Set up vault</button>');
+  $("safetyCount").textContent=done+"/3";
+  $("safetyState").innerHTML=done===3?"<b>Protected: main drive + read-only backup vault</b>":"<b>Not protected yet</b> — finish the three steps so one locked account cannot take both copies.";
+  const warn=$("safetyWarn");
+  if(st.sameAccount){warn.classList.remove("hidden");warn.style.background="#fdecea";warn.style.borderColor="#e8a49a";warn.textContent="Your backup is on the same account as your main store. If that account is locked or compromised, both copies are at risk. Connect a backup store on a different account."}
+  else if(st.backupUnverified){warn.classList.remove("hidden");warn.style.background="#fff4d6";warn.style.borderColor="#e8c96a";warn.textContent="A backup store is connected, but the account emails are not both declared, so the app cannot verify they are different accounts yet. Declare both emails in Connected accounts below."}
+  else warn.classList.add("hidden");
+  $("safetyBanner").classList.toggle("hidden",done===3||safetyDismissed);
+}
+function sameAccountConfirm(destPath,mainPath){
+  const d=remoteNameOf(destPath),m=remoteNameOf(mainPath)||mainRemote();
+  if(d&&m&&d===m)return confirm("Your backup is on the same account as your main store. If that account is locked or compromised, both copies are at risk. Connect a backup store on a different account.\n\nContinue anyway? I understand the risk.");
+  return true;
+}
+
 function pcCard(icon,name,path,total,used,free){
   const known=total>0;
   const pct=known?Math.min(100,Math.max(0,used/total*100)):0;
@@ -406,6 +515,42 @@ function pcCard(icon,name,path,total,used,free){
   return '<div class="pc-card" onclick="openDriveCard(\''+esc(path).replace(/'/g,"\\'")+'\')">'
     +'<div class="pc-head"><div class="pc-icon">'+icon+'</div><div><div class="pc-name">'+esc(name)+'</div>'
     +'<div class="pc-path">'+esc(path)+'</div></div></div>'+bar+'</div>';
+}
+
+let accounts=[];
+async function loadAccounts(){
+  try{const r=await api("/api/accounts");accounts=r.accounts||[];renderAccounts();renderSafety()}
+  catch(e){const b=$("accountsBox");if(b)b.innerHTML='<div class="hint">'+esc(e.message)+'</div>'}
+}
+function accountOf(name){return accounts.find(a=>a.name.toLowerCase()===(name||"").toLowerCase())||null}
+function renderAccounts(){
+  const box=$("accountsBox");if(!box)return;
+  if(!accounts.length){box.innerHTML='<div class="hint">No store connected yet. Connect a Drive in the Transfer tab, then declare its account email here.</div>';return}
+  const roleLabel=r=>r==="main"?"Main":r==="backup"?"Backup":"—";
+  box.innerHTML='<div class="row" style="font-weight:700;padding:6px 0;border-bottom:1px solid var(--line)"><span style="flex:1">Store</span><span style="flex:1">Account email</span><span style="flex:0 0 90px">Role</span><span style="flex:1">Check</span></div>'
+    +accounts.map(a=>{
+      const check=a.duplicate?'<b style="color:#b42318">⚠️ Same account as '+esc(a.duplicate_with)+'</b>'
+        :(a.declared?'<span style="color:#137a4a">Declared</span>':'<span style="color:#a16207">Email not declared — duplicate check unavailable</span>');
+      const emailCell=a.declared?esc(a.masked_email)
+        :'<span class="row"><input type="email" id="accEmail-'+esc(a.name)+'" placeholder="you@gmail.com" autocomplete="off"><button class="btn narrow" onclick="saveAccountEmail(\''+esc(a.name)+'\')">Save</button></span>';
+      return '<div class="row" style="align-items:center;padding:8px 0;border-bottom:1px solid var(--line)">'
+        +'<span style="flex:1"><b>'+esc(a.name)+'</b></span><span style="flex:1">'+emailCell+'</span>'
+        +'<span style="flex:0 0 90px">'+roleLabel(a.role)+'</span><span style="flex:1">'+check+'</span></div>';
+    }).join("");
+}
+async function saveAccountEmail(remote){
+  const input=$("accEmail-"+remote);const email=input?input.value.trim():"";
+  if(!email){alert("Enter the account email first.");return}
+  try{const r=await api("/api/accounts",{method:"POST",body:JSON.stringify({remote,email})});
+    accounts=r.accounts||[];renderAccounts();renderSafety();
+    const me=accountOf(remote);
+    if(me&&me.duplicate)alert("This is the same account as "+me.duplicate_with+". A backup on the same account does not protect you if the account is locked.");
+  }catch(e){alert(e.message)}
+}
+function duplicateConfirmRetry(err){
+  const m=/DUPLICATE_ACCOUNT:(\S+)/.exec(err.message||"");
+  if(!m)return false;
+  return confirm("This is the same account as "+m[1]+". A backup on the same account does not protect you if the account is locked. Continue anyway?");
 }
 async function loadThisPc(){
   const grid=$("pcGrid");if(!grid)return;
@@ -428,6 +573,9 @@ async function loadThisPc(){
       const name=st.name==="adam-virtual"?"Combined virtual drive":st.name;
       return pcCard(icon,name,st.name+":",st.total,st.used,st.free);
     }).join("");
+    try{const v=await api("/api/vault/status");vaultInfo=v;
+      if(v.mounted)h+='<div class="pc-card" onclick="openDriveCard(\''+esc(v.target).replace(/'/g,"\\'")+'\')"><div class="pc-head"><div class="pc-icon">🔒</div><div><div class="pc-name">Backup vault <span class="badge">Read-only</span></div><div class="pc-path">'+esc(v.target)+' · '+esc(v.source)+'</div></div></div><div class="pc-free">View and copy out only — writing is blocked</div></div>';
+    }catch(e){}
     grid.innerHTML=h||'<div class="hint">No drives found yet. Connect a Drive in the Transfer tab.</div>';
   }catch(e){grid.innerHTML='<div class="hint">'+esc(e.message)+'</div>'}
 }
@@ -533,7 +681,7 @@ $("bkList").innerHTML=ps.length?ps.map(p=>'<div class="queue-item"><div><b>'+esc
 +'<button class="btn ghost narrow" onclick="verifyBackup(\''+esc(p.name).replace(/'/g,"\\'")+'\')">Restore test</button>'
 +'<button class="btn danger narrow" onclick="deleteBackup(\''+esc(p.name).replace(/'/g,"\\'")+'\')">Delete profile</button></div></div>').join("")
 :'<div class="hint">No backup profiles yet.</div>'}catch(e){setMsg("bkMsg",e.message)}}
-async function saveBackup(){if($("bkSource").value.includes("drive.google.com")&&$("bkSource").value.includes("/folders/")&&!$("bkVia").value){setMsg("bkMsg","The source is a Drive folder link: choose the Drive used to read it below the source field. A read-only Drive works.");return}try{const r=await api("/api/backup/profiles",{method:"POST",body:JSON.stringify({name:$("bkName").value,source:$("bkSource").value,dest:$("bkDest").value,dest2:$("bkDest2").value,hour:+$("bkHour").value,minute:+$("bkMinute").value,enabled:true,freq:$("bkFreq").value,weekday:+$("bkWeekday").value,day_of_month:+$("bkDay").value,mode:$("bkMode").value,via_remote:$("bkVia").value})});
+async function saveBackup(){if(!sameAccountConfirm($("bkDest").value,$("bkSource").value))return;if($("bkDest2").value&&!sameAccountConfirm($("bkDest2").value,$("bkSource").value))return;if($("bkSource").value.includes("drive.google.com")&&$("bkSource").value.includes("/folders/")&&!$("bkVia").value){setMsg("bkMsg","The source is a Drive folder link: choose the Drive used to read it below the source field. A read-only Drive works.");return}try{const r=await api("/api/backup/profiles",{method:"POST",body:JSON.stringify({name:$("bkName").value,source:$("bkSource").value,dest:$("bkDest").value,dest2:$("bkDest2").value,hour:+$("bkHour").value,minute:+$("bkMinute").value,enabled:true,freq:$("bkFreq").value,weekday:+$("bkWeekday").value,day_of_month:+$("bkDay").value,mode:$("bkMode").value,via_remote:$("bkVia").value})});
 setMsg("bkMsg",r.message,true);loadBackups()}catch(e){setMsg("bkMsg",e.message)}}
 async function runBackup(name){try{const r=await api("/api/backup/run",{method:"POST",body:JSON.stringify({name})});setMsg("bkMsg",r.message,true);setTimeout(loadBackups,1500)}catch(e){setMsg("bkMsg",e.message)}}
 async function verifyBackup(name){setMsg("bkMsg","Comparing and test-restoring…",true);try{const r=await api("/api/backup/verify",{method:"POST",body:JSON.stringify({name})});setMsg("bkMsg",r.message,true);loadBackups()}catch(e){setMsg("bkMsg",e.message)}}
@@ -553,7 +701,7 @@ async function unmountDrive(){try{const r=await api("/api/mount/stop",{method:"P
 async function exploreGo(path,skipHistory){path=(path||"").trim();try{const r=await api("/api/explore/list",{method:"POST",body:JSON.stringify({path})});
 if(!skipHistory&&exploreCurrent!==path)xpHistory.push(exploreCurrent);
 exploreCurrent=path;exploreItems=r.items||[];xpSelected="";$("explorePath").value=path;$("exploreFilter").value="";
-xpCrumbRender();xpSideRender();renderExplore()}catch(e){alert(e.message)}}
+xpCrumbRender();xpSideRender();renderExplore();updateVaultBanner()}catch(e){alert(e.message)}}
 function exploreUp(){let p=exploreCurrent.replace(/[\\/]+$/,"");if(!p)return;
 if(/^[A-Za-z]:$/.test(p)||/^[A-Za-z][A-Za-z0-9_-]*:$/.test(p)){exploreGo("");return}
 const i=Math.max(p.lastIndexOf("/"),p.lastIndexOf("\\"));exploreGo(i>0?p.slice(0,i):"")}
@@ -564,18 +712,19 @@ document.addEventListener("click",xpMenuHide);
 function xpMenu(ev,full,isDir,name){ev.preventDefault();ev.stopPropagation();
 if(full)xpSelect(full,isDir);
 const item=(label,fn,disabled)=>'<div style="padding:9px 12px;border-radius:8px;cursor:'+(disabled?"default":"pointer")+';opacity:'+(disabled?".45":"1")+'" '+(disabled?"":'onmouseover="this.style.background=\'#f6ecd7\'" onmouseout="this.style.background=\'\'" onclick="'+fn+'"')+'>'+label+'</div>';
-let h="";
-if(full){h+=item("📋 Copy (Ctrl+C)","xpCopy(false)");h+=item("✂️ Cut (Ctrl+X)","xpCopy(true)");
+let h="";const ro=inVault(exploreCurrent);
+if(ro)h+='<div class="small" style="padding:6px 12px;font-weight:700">🔒 Read-only backup vault</div>';
+if(full){h+=item("📋 Copy (Ctrl+C)","xpCopy(false)");if(!ro)h+=item("✂️ Cut (Ctrl+X)","xpCopy(true)");
 h+=item("📂 Open","exploreOpen('"+esc(full).replace(/'/g,"\\'")+"',"+(isDir?"true":"false")+")");
 h+='<div style="border-top:1px solid var(--line);margin:5px 0"></div>'}
-h+=item("📌 Paste into this folder (Ctrl+V)","xpPaste()",!xpClip||!exploreCurrent);
+if(!ro)h+=item("📌 Paste into this folder (Ctrl+V)","xpPaste()",!xpClip||!exploreCurrent);
 if(xpClip)h+='<div class="small" style="padding:4px 12px">Holding: '+esc(xpClip.name)+(xpClip.cut?" (cut)":" (copied)")+'</div>';
 const m=$("xpMenu");m.innerHTML=h;m.classList.remove("hidden");
 m.style.left=Math.min(ev.clientX,innerWidth-240)+"px";m.style.top=Math.min(ev.clientY,innerHeight-220)+"px"}
-function xpCopy(cut){if(!xpSelected)return;const it=exploreItems.find(x=>(x.full_path||x.Path)===xpSelected);
+function xpCopy(cut){if(cut&&inVault(exploreCurrent)){alert("Read-only backup vault: files can be copied out, not cut.");return}if(!xpSelected)return;const it=exploreItems.find(x=>(x.full_path||x.Path)===xpSelected);
 xpClip={path:xpSelected,isDir:it?!!it.IsDir:false,name:it?it.Name:xpSelected,cut};
 $("xpStatus").textContent=(cut?"Cut: ":"Copied: ")+xpClip.name+" — open another folder, right-click and choose Paste."}
-async function xpPaste(overwrite){if(!xpClip||!exploreCurrent)return;
+async function xpPaste(overwrite){if(inVault(exploreCurrent)){alert("Read-only backup vault: pasting here is blocked.");return}if(!xpClip||!exploreCurrent)return;
 try{const r=await api(xpClip.cut?"/api/explore/move":"/api/explore/copy",{method:"POST",body:JSON.stringify({source:xpClip.path,dest_dir:exploreCurrent,is_dir:xpClip.isDir,overwrite:!!overwrite})});
 if(xpClip.cut)xpClip=null;await exploreGo(exploreCurrent,true);$("xpStatus").textContent=r.message}
 catch(e){if(e.message.startsWith("EXISTS:")){if(confirm("\u201C"+e.message.slice(7)+"\u201D already exists in this folder. Overwrite it?"))xpPaste(true)}
@@ -583,8 +732,8 @@ else alert(e.message)}}
 document.addEventListener("keydown",e=>{if($("tab-explorer").classList.contains("hidden"))return;
 if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
 if(e.ctrlKey&&e.key.toLowerCase()==="c")xpCopy(false);
-if(e.ctrlKey&&e.key.toLowerCase()==="x")xpCopy(true);
-if(e.ctrlKey&&e.key.toLowerCase()==="v")xpPaste()});
+if(e.ctrlKey&&e.key.toLowerCase()==="x"&&!inVault(exploreCurrent))xpCopy(true);
+if(e.ctrlKey&&e.key.toLowerCase()==="v"&&!inVault(exploreCurrent))xpPaste()});
 let xpQueue=[],xpShown=0,xpObserver=null;
 const XP_BATCH=120;
 function xpTileHtml(it){const full=it.full_path||it.Path;const q=esc(full).replace(/'/g,"\\'");
@@ -631,7 +780,7 @@ $("explorePreview").innerHTML='<div style="font-size:30px">'+fileIcon(name,false
 +'<button class="btn ghost narrow" onclick="useAsPath(\''+esc(path).replace(/'/g,"\\'")+'\',\'dest\')">Use as destination</button></div>'}
 function useAsPath(path,kind){document.querySelector('nav button[data-tab="transfer"]').click();
 $(kind==="source"?"source":"dest").value=path;window.scrollTo({top:0,behavior:"smooth"})}
-$("bkDay").innerHTML=Array.from({length:28},(_,i)=>'<option value="'+(i+1)+'">Day '+(i+1)+'</option>').join("");bkFreqChange();bkModeChange();loadThisPc();loadStatus();pollJobs();loadBackups();loadAgentInfo();loadExploreSources();exploreGo("");const _tab=new URLSearchParams(location.search).get('tab');if(_tab){const b=document.querySelector('nav button[data-tab="'+_tab+'"]');if(b)b.click()}
+$("bkDay").innerHTML=Array.from({length:28},(_,i)=>'<option value="'+(i+1)+'">Day '+(i+1)+'</option>').join("");bkFreqChange();bkModeChange();loadThisPc();loadStatus();loadAccounts();pollJobs();loadBackups();loadAgentInfo();loadAutostart();loadVault();loadExploreSources();exploreGo("");const _tab=new URLSearchParams(location.search).get('tab');if(_tab){const b=document.querySelector('nav button[data-tab="'+_tab+'"]');if(b)b.click()}
 </script>
 </body>
 </html>

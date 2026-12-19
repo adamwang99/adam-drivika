@@ -9,3 +9,5 @@ logs/
 rclone
 rclone.exe
 /vendor/
+accounts.json
+vault.json

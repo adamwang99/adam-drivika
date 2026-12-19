@@ -11,7 +11,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.7.1";
+const VERSION: &str = "0.9.0";
 const DEFAULT_PORT: u16 = 18766;
 
 // ---------- JSON toi thieu ----------
@@ -326,6 +326,9 @@ struct Shared {
     agent_token_path: PathBuf,
     mount_child: Mutex<Option<Child>>,
     mount_info: Mutex<String>,
+    vault_child: Mutex<Option<Child>>,
+    vault_path: PathBuf,
+    accounts_path: PathBuf,
     backup_path: PathBuf,
     agent_token: String,
 }
@@ -901,6 +904,9 @@ fn connect_drive(shared: &Shared, body: &Json) -> Result<String, String> {
     if list_remotes(&shared.rclone).iter().any(|r| r.eq_ignore_ascii_case(&name)) {
         return Err(format!("A Drive named “{}” already exists. Choose another name.", name));
     }
+    let email = body.get("email").map(|v| v.as_str()).unwrap_or("").trim().to_string();
+    check_duplicate_email(shared, &name, &email, body.get("confirm_duplicate").map(|v| v.as_bool()).unwrap_or(false))?;
+    if !email.is_empty() { declare_account_email(shared, &name, &email)?; }
     let scope = if readonly { "scope=drive.readonly" } else { "scope=drive" };
     let rclone_disp = shared.rclone.to_string_lossy().to_string();
     if cfg!(windows) {
@@ -954,6 +960,9 @@ fn connect_telegram(shared: &Shared, body: &Json) -> Result<String, String> {
     if list_remotes(&shared.rclone).iter().any(|r| r.eq_ignore_ascii_case(&name)) {
         return Err(format!("A store named “{}” already exists. Choose another name.", name));
     }
+    let email = body.get("email").map(|v| v.as_str()).unwrap_or("").trim().to_string();
+    check_duplicate_email(shared, &name, &email, body.get("confirm_duplicate").map(|v| v.as_bool()).unwrap_or(false))?;
+    if !email.is_empty() { declare_account_email(shared, &name, &email)?; }
     let rclone_disp = shared.rclone.to_string_lossy().to_string();
     if cfg!(windows) {
         let bat = std::env::temp_dir().join(format!("adam-connect-telegram-{}.bat", name));
@@ -1094,6 +1103,199 @@ fn capacity_json(shared: &Arc<Shared>) -> Result<String, String> {
     ))
 }
 
+
+// ---------- Connected accounts: masked email duplicate check ----------
+// The user declares the account email when connecting a store. Only a masked
+// form and a SHA-256 hash are stored in accounts.json, never the full email,
+// so the app can warn when the main store and the backup store are the same
+// account without keeping personal data it does not need.
+fn sha256_hex(data: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+    let mut h: [u32; 8] = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    let bitlen = (data.len() as u64) * 8;
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while msg.len() % 64 != 56 { msg.push(0); }
+    msg.extend_from_slice(&bitlen.to_be_bytes());
+    for chunk in msg.chunks(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([chunk[i*4], chunk[i*4+1], chunk[i*4+2], chunk[i*4+3]]);
+        }
+        for i in 16..64 {
+            let s0 = w[i-15].rotate_right(7) ^ w[i-15].rotate_right(18) ^ (w[i-15] >> 3);
+            let s1 = w[i-2].rotate_right(17) ^ w[i-2].rotate_right(19) ^ (w[i-2] >> 10);
+            w[i] = w[i-16].wrapping_add(s0).wrapping_add(w[i-7]).wrapping_add(s1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) =
+            (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g; g = f; f = e; e = d.wrapping_add(t1);
+            d = c; c = b; b = a; a = t1.wrapping_add(t2);
+        }
+        h[0]=h[0].wrapping_add(a); h[1]=h[1].wrapping_add(b);
+        h[2]=h[2].wrapping_add(c); h[3]=h[3].wrapping_add(d);
+        h[4]=h[4].wrapping_add(e); h[5]=h[5].wrapping_add(f);
+        h[6]=h[6].wrapping_add(g); h[7]=h[7].wrapping_add(hh);
+    }
+    h.iter().map(|x| format!("{:08x}", x)).collect()
+}
+fn normalize_email(email: &str) -> String { email.trim().to_lowercase() }
+fn valid_email(email: &str) -> bool {
+    let e = normalize_email(email);
+    let mut parts = e.split('@');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(local), Some(domain), None) => {
+            !local.is_empty() && domain.contains('.') && !domain.starts_with('.')
+                && !domain.ends_with('.') && !e.contains(char::is_whitespace)
+        }
+        _ => false,
+    }
+}
+fn mask_email(email: &str) -> String {
+    let e = normalize_email(email);
+    let (local, domain) = e.split_once('@').unwrap_or((&e, ""));
+    let chars: Vec<char> = local.chars().collect();
+    let masked = if chars.len() > 4 {
+        format!("{}{}***{}{}", chars[0], chars[1], chars[chars.len()-2], chars[chars.len()-1])
+    } else if !chars.is_empty() {
+        format!("{}***", chars[0])
+    } else { "***".to_string() };
+    if domain.is_empty() { masked } else { format!("{}@{}", masked, domain) }
+}
+#[derive(Clone)]
+struct AccountRec { name: String, masked_email: String, email_hash: String, role: String, updated_at: String }
+fn load_accounts(shared: &Shared) -> Vec<AccountRec> {
+    let text = fs::read_to_string(&shared.accounts_path).unwrap_or_default();
+    if text.trim().is_empty() { return Vec::new(); }
+    parse_json(&text).get("accounts").map(|v| v.as_arr()).unwrap_or_default().iter().map(|a| AccountRec {
+        name: a.get("name").map(|v| v.as_str().to_string()).unwrap_or_default(),
+        masked_email: a.get("masked_email").map(|v| v.as_str().to_string()).unwrap_or_default(),
+        email_hash: a.get("email_hash").map(|v| v.as_str().to_string()).unwrap_or_default(),
+        role: a.get("role").map(|v| v.as_str().to_string()).unwrap_or_else(|| "unknown".to_string()),
+        updated_at: a.get("updated_at").map(|v| v.as_str().to_string()).unwrap_or_default(),
+    }).filter(|a| !a.name.is_empty()).collect()
+}
+fn save_accounts(shared: &Shared, accounts: &[AccountRec]) {
+    let rows: Vec<String> = accounts.iter().map(|a| format!(
+        "{{\"name\":{},\"masked_email\":{},\"email_hash\":{},\"role\":{},\"updated_at\":{}}}",
+        js(&a.name), js(&a.masked_email), js(&a.email_hash), js(&a.role), js(&a.updated_at)
+    )).collect();
+    let _ = fs::write(&shared.accounts_path, format!("{{\"accounts\":[{}]}}", rows.join(",")));
+}
+fn remote_of_path(path: &str) -> String {
+    let p = path.trim();
+    match p.find(':') {
+        Some(i) if i > 1 && p[..i].chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') => p[..i].to_string(),
+        _ => String::new(),
+    }
+}
+fn account_role(shared: &Shared, remote: &str, remotes: &[String]) -> String {
+    let list: Vec<&String> = remotes.iter().filter(|r| *r != "adam-virtual").collect();
+    let main = list.first().map(|s| s.as_str()).unwrap_or("");
+    let (vault_source, _) = vault_config(shared);
+    let vault_remote = remote_of_path(&vault_source);
+    if !main.is_empty() && remote.eq_ignore_ascii_case(main) { return "main".to_string(); }
+    if !vault_remote.is_empty() && remote.eq_ignore_ascii_case(&vault_remote) { return "backup".to_string(); }
+    if list.get(1).map(|s| s.as_str()) == Some(remote) { return "backup".to_string(); }
+    "unknown".to_string()
+}
+fn declare_account_email(shared: &Shared, remote: &str, email: &str) -> Result<(), String> {
+    if !valid_email(email) {
+        return Err("That account email does not look valid. Example: you@gmail.com".to_string());
+    }
+    let mut accounts = load_accounts(shared);
+    let remotes = list_remotes(&shared.rclone);
+    let role = account_role(shared, remote, &remotes);
+    let rec = AccountRec {
+        name: remote.to_string(),
+        masked_email: mask_email(email),
+        email_hash: sha256_hex(normalize_email(email).as_bytes()),
+        role,
+        updated_at: now_stamp_vn(),
+    };
+    match accounts.iter_mut().find(|a| a.name.eq_ignore_ascii_case(remote)) {
+        Some(old) => *old = rec,
+        None => accounts.push(rec),
+    }
+    save_accounts(shared, &accounts);
+    Ok(())
+}
+fn duplicate_account_of(shared: &Shared, remote: &str, email: &str) -> Option<String> {
+    if email.trim().is_empty() || !valid_email(email) { return None; }
+    let hash = sha256_hex(normalize_email(email).as_bytes());
+    load_accounts(shared).into_iter()
+        .find(|a| !a.name.eq_ignore_ascii_case(remote) && a.email_hash == hash)
+        .map(|a| a.name)
+}
+fn check_duplicate_email(shared: &Shared, remote: &str, email: &str, confirmed: bool) -> Result<(), String> {
+    if !email.trim().is_empty() && !valid_email(email) {
+        return Err("That account email does not look valid. Example: you@gmail.com".to_string());
+    }
+    if !confirmed {
+        if let Some(other) = duplicate_account_of(shared, remote, email) {
+            return Err(format!("DUPLICATE_ACCOUNT:{}", other));
+        }
+    }
+    Ok(())
+}
+fn accounts_json(shared: &Shared) -> String {
+    let remotes = list_remotes(&shared.rclone);
+    let declared = load_accounts(shared);
+    let mut names: Vec<String> = remotes.iter().filter(|r| *r != "adam-virtual").cloned().collect();
+    for a in &declared {
+        if !names.iter().any(|n| n.eq_ignore_ascii_case(&a.name)) { names.push(a.name.clone()); }
+    }
+    let rows: Vec<String> = names.iter().map(|name| {
+        let rec = declared.iter().find(|a| a.name.eq_ignore_ascii_case(name));
+        let (masked, hash, updated) = match rec {
+            Some(a) => (a.masked_email.clone(), a.email_hash.clone(), a.updated_at.clone()),
+            None => (String::new(), String::new(), String::new()),
+        };
+        let dup_with = if hash.is_empty() { String::new() } else {
+            declared.iter()
+                .find(|a| !a.name.eq_ignore_ascii_case(name) && a.email_hash == hash)
+                .map(|a| a.name.clone()).unwrap_or_default()
+        };
+        format!(
+            "{{\"name\":{},\"masked_email\":{},\"email_hash\":{},\"role\":{},\"updated_at\":{},\"declared\":{},\"duplicate\":{},\"duplicate_with\":{}}}",
+            js(name), js(&masked), js(&hash), js(&account_role(shared, name, &remotes)),
+            js(&updated), rec.is_some(), !dup_with.is_empty(), js(&dup_with)
+        )
+    }).collect();
+    format!("{{\"ok\":true,\"accounts\":[{}]}}", rows.join(","))
+}
+fn save_account_email(shared: &Shared, body: &Json) -> Result<String, String> {
+    let remote = body.get("remote").map(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let email = body.get("email").map(|v| v.as_str()).unwrap_or("").trim().to_string();
+    if remote.is_empty() || remote.len() > 40
+        || !remote.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("Store names may only contain plain letters, digits, hyphens or underscores.".to_string());
+    }
+    if email.is_empty() {
+        let mut accounts = load_accounts(shared);
+        accounts.retain(|a| !a.name.eq_ignore_ascii_case(&remote));
+        save_accounts(shared, &accounts);
+    } else {
+        declare_account_email(shared, &remote, &email)?;
+    }
+    Ok(accounts_json(shared))
+}
+
 fn handle_api(shared: &Arc<Shared>, method: &str, path: &str, body_text: &str) -> (u16, String) {
     let body = if body_text.trim().is_empty() { Json::Null } else { parse_json(body_text) };
     let result: Result<String, String> = match (method, path) {
@@ -1109,6 +1311,13 @@ fn handle_api(shared: &Arc<Shared>, method: &str, path: &str, body_text: &str) -
         ("POST", "/api/explore/virtual") => create_virtual_drive(shared, &body),
         ("POST", "/api/mount") => mount_virtual(shared, &body),
         ("POST", "/api/mount/stop") => unmount_virtual(shared),
+        ("GET", "/api/autostart") => Ok(autostart_status_json()),
+        ("POST", "/api/autostart") => set_autostart(&body),
+        ("GET", "/api/vault/status") => Ok(vault_status_json(shared)),
+        ("GET", "/api/accounts") => Ok(accounts_json(shared)),
+        ("POST", "/api/accounts") => save_account_email(shared, &body),
+        ("POST", "/api/vault/mount") => mount_vault(shared, &body),
+        ("POST", "/api/vault/stop") => stop_vault(shared),
         ("POST", "/api/explore/copy") => explore_copy_move(shared, &body, false),
         ("POST", "/api/explore/move") => explore_copy_move(shared, &body, true),
         ("POST", "/api/connect") => connect_drive(shared, &body),
@@ -1300,7 +1509,7 @@ fn make_token() -> String {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let no_browser = args.iter().any(|a| a == "--no-browser")
+    let no_browser = args.iter().any(|a| a == "--no-browser" || a == "--background")
         || std::env::var("ADAM_NO_BROWSER").map(|v| v == "1").unwrap_or(false);
     let exe_dir = std::env::current_exe()
         .ok()
@@ -1322,6 +1531,9 @@ fn main() {
         agent_token,
         mount_child: Mutex::new(None),
         mount_info: Mutex::new(String::new()),
+        vault_child: Mutex::new(None),
+        vault_path: exe_dir.join("vault.json"),
+        accounts_path: exe_dir.join("accounts.json"),
         backup_path: exe_dir.join("backup-profiles.json"),
     });
     if args.iter().any(|a| a == "mcp") {
@@ -1338,6 +1550,7 @@ fn main() {
         println!("  mcp              Run the MCP server over stdio for agents");
         println!("  policy           Print the agent policy and token file path");
         println!("  --no-browser     Open the interface without launching a browser");
+        println!("  --background     Run in the background for scheduled backups (no browser)");
         return;
     }
     let base_port: u16 = std::env::var("ADAM_TRANSFER_PORT")
@@ -1408,6 +1621,10 @@ fn explore_copy_move(shared: &Shared, body: &Json, is_move: bool) -> Result<Stri
     let overwrite = body.get("overwrite").map(|v| v.as_bool()).unwrap_or(false);
     if source.is_empty() || dest_dir.is_empty() {
         return Err("Source or destination folder is missing.".to_string());
+    }
+    guard_vault_write(shared, &dest_dir)?;
+    if is_move {
+        guard_vault_write(shared, &source)?;
     }
     let name = source.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("").to_string();
     if name.is_empty() || name.ends_with(':') {
@@ -1652,7 +1869,7 @@ fn backup_scheduler(shared: Arc<Shared>) {
                 "monthly" => day == profile.get("day_of_month").map(|v| v.as_f64() as i64).unwrap_or(1),
                 _ => true,
             };
-            if due_day && hour == ph && minute >= pm && !last.starts_with(&today) {
+            if due_day && (hour * 60 + minute) >= (ph * 60 + pm) && !last.starts_with(&today) {
                 let _ = start_backup_job(&shared, &profile);
             }
         }
@@ -1936,6 +2153,214 @@ fn unmount_virtual(shared: &Shared) -> Result<String, String> {
     *shared.mount_info.lock().unwrap() = String::new();
     Ok("{\"ok\":true,\"message\":\"Virtual drive unmounted.\"}".to_string())
 }
+
+// ---------- Autostart + read-only backup vault ----------
+fn home_dir() -> PathBuf {
+    std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("."))
+}
+fn autostart_enabled() -> bool {
+    if cfg!(windows) {
+        Command::new("reg")
+            .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "AdamDrivika"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    } else if cfg!(target_os = "macos") {
+        home_dir().join("Library/LaunchAgents/com.adamusesai.drivika.plist").exists()
+    } else {
+        home_dir().join(".config/systemd/user/adam-drivika.service").exists()
+    }
+}
+fn autostart_status_json() -> String {
+    let platform = if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "linux" };
+    format!("{{\"ok\":true,\"enabled\":{},\"platform\":{}}}", autostart_enabled(), js(platform))
+}
+fn set_autostart(body: &Json) -> Result<String, String> {
+    let enabled = body.get("enabled").map(|v| v.as_bool()).unwrap_or(false);
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe_s = exe.to_string_lossy().to_string();
+    let mut note = String::new();
+    if cfg!(windows) {
+        let out = if enabled {
+            Command::new("reg").args(["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "AdamDrivika", "/t", "REG_SZ", "/d", &format!("\"{}\" --background", exe_s), "/f"]).output()
+        } else {
+            Command::new("reg").args(["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "AdamDrivika", "/f"]).output()
+        }.map_err(|e| format!("Could not run reg: {}", e))?;
+        if enabled && !out.status.success() {
+            return Err(format!("Windows refused the startup entry: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        }
+    } else if cfg!(target_os = "macos") {
+        let plist = home_dir().join("Library/LaunchAgents/com.adamusesai.drivika.plist");
+        if enabled {
+            if let Some(d) = plist.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+            let content = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>com.adamusesai.drivika</string>\n<key>ProgramArguments</key><array><string>{}</string><string>--background</string></array>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><false/>\n</dict></plist>\n", exe_s);
+            fs::write(&plist, content).map_err(|e| e.to_string())?;
+            let _ = Command::new("launchctl").args(["load", &plist.to_string_lossy()]).output();
+        } else {
+            let _ = Command::new("launchctl").args(["unload", &plist.to_string_lossy()]).output();
+            let _ = fs::remove_file(&plist);
+        }
+    } else {
+        let unit = home_dir().join(".config/systemd/user/adam-drivika.service");
+        if enabled {
+            if let Some(d) = unit.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+            let content = format!("[Unit]\nDescription=Adam Drivika (background, scheduled backups)\nAfter=network.target\n\n[Service]\nExecStart=\"{}\" --background\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n", exe_s);
+            fs::write(&unit, content).map_err(|e| e.to_string())?;
+            match Command::new("systemctl").args(["--user", "daemon-reload"]).output() {
+                Ok(_) => {
+                    match Command::new("systemctl").args(["--user", "enable", "adam-drivika.service"]).output() {
+                        Ok(o) if o.status.success() => {}
+                        Ok(o) => note = format!(" Service file written, but systemctl enable failed: {}", String::from_utf8_lossy(&o.stderr).trim()),
+                        Err(e) => note = format!(" Service file written, but systemctl could not run: {}", e),
+                    }
+                }
+                Err(e) => note = format!(" Service file written, but systemctl could not run: {}", e),
+            }
+        } else {
+            let _ = Command::new("systemctl").args(["--user", "disable", "adam-drivika.service"]).output();
+            let _ = fs::remove_file(&unit);
+            let _ = Command::new("systemctl").args(["--user", "daemon-reload"]).output();
+        }
+    }
+    Ok(format!(
+        "{{\"ok\":true,\"enabled\":{},\"message\":{}}}",
+        autostart_enabled(),
+        js(&format!("{}{}", if enabled { "Adam Drivika will start in the background when you sign in, so scheduled backups run on time." } else { "Start at sign-in is off. Scheduled backups only run while the app is open." }, note))
+    ))
+}
+fn vault_config(shared: &Shared) -> (String, String) {
+    let text = fs::read_to_string(&shared.vault_path).unwrap_or_default();
+    if text.trim().is_empty() { return (String::new(), String::new()); }
+    let j = parse_json(&text);
+    (
+        j.get("source").map(|v| v.as_str().to_string()).unwrap_or_default(),
+        j.get("target").map(|v| v.as_str().to_string()).unwrap_or_default(),
+    )
+}
+fn vault_save(shared: &Shared, source: &str, target: &str, mounted: bool) {
+    let text = format!("{{\"source\":{},\"target\":{},\"mounted\":{}}}", js(source), js(target), mounted);
+    let _ = fs::write(&shared.vault_path, text);
+}
+fn vault_is_mounted(shared: &Shared) -> bool {
+    let mut guard = shared.vault_child.lock().unwrap();
+    match guard.as_mut() {
+        Some(child) => child.try_wait().map(|s| s.is_none()).unwrap_or(false),
+        None => false,
+    }
+}
+fn vault_status_json(shared: &Shared) -> String {
+    let (source, target) = vault_config(shared);
+    format!(
+        "{{\"ok\":true,\"source\":{},\"target\":{},\"mounted\":{},\"read_only\":true}}",
+        js(&source), js(&target), vault_is_mounted(shared)
+    )
+}
+fn normalize_vault_path(path: &str) -> String {
+    let mut n = path.trim().replace('\\', "/");
+    while n.len() > 1 && n.ends_with('/') { n.pop(); }
+    // Windows drive letters and remote names compare case-insensitively.
+    if (n.len() >= 2 && n.as_bytes()[1] == b':') || is_remote_path(&n) {
+        n = n.to_lowercase();
+    }
+    n
+}
+fn path_in_vault(path: &str, source: &str, target: &str) -> bool {
+    let p = normalize_vault_path(path);
+    if p.is_empty() { return false; }
+    for base in [source, target] {
+        let b = normalize_vault_path(base);
+        if b.is_empty() { continue; }
+        if p == b || p.starts_with(&format!("{}/", b)) {
+            return true;
+        }
+        // Vault mounted as a Windows drive letter, e.g. Y: or Y:/folder.
+        if b.len() == 2 && b.as_bytes()[1] == b':' && p.starts_with(&b) {
+            return true;
+        }
+    }
+    false
+}
+fn guard_vault_write(shared: &Shared, path: &str) -> Result<(), String> {
+    let (source, target) = vault_config(shared);
+    if path_in_vault(path, &source, &target) {
+        return Err("Blocked: this is the read-only backup vault. You and agents can view and copy files out, but nothing can write, move or delete inside the vault.".to_string());
+    }
+    Ok(())
+}
+fn mount_vault(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
+    let source = body.get("source").map(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let mut target = body.get("target").map(|v| v.as_str()).unwrap_or("").trim().to_string();
+    if source.is_empty() {
+        return Err("Choose the backup store or folder to protect as the vault, for example drive-backup:MyBackup.".to_string());
+    }
+    if target.is_empty() {
+        target = if cfg!(windows) {
+            "Y:".to_string()
+        } else {
+            home_dir().join("AdamDrivikaVault").to_string_lossy().to_string()
+        };
+    }
+    if vault_is_mounted(shared) {
+        return Err("The backup vault is already mounted. Unmount it first.".to_string());
+    }
+    let main_mount = shared.mount_info.lock().unwrap().clone();
+    if !main_mount.is_empty() && main_mount.to_lowercase().ends_with(&target.to_lowercase()) {
+        return Err(format!("{} is already used by the combined virtual drive. Choose another drive letter or folder for the vault.", target));
+    }
+    if !cfg!(windows) {
+        let _ = fs::create_dir_all(&target);
+    }
+    let _ = fs::create_dir_all(&shared.log_dir);
+    let log_path = shared.log_dir.join("vault-mount.log");
+    let log_file = fs::File::create(&log_path).map_err(|e| e.to_string())?;
+    let log_file2 = log_file.try_clone().map_err(|e| e.to_string())?;
+    let mut child = Command::new(&shared.rclone)
+        .args(["mount", &source, &target, "--read-only", "--vfs-cache-mode", "writes", "--dir-cache-time", "10s", "--volname", "Adam Backup Vault"])
+        .stdout(Stdio::from(log_file))
+        .stderr(Stdio::from(log_file2))
+        .spawn()
+        .map_err(|e| format!("Could not run the mount engine: {}", e))?;
+    std::thread::sleep(Duration::from_millis(2500));
+    match child.try_wait() {
+        Ok(Some(status)) => {
+            vault_save(shared, &source, &target, false);
+            let log = fs::read_to_string(&log_path).unwrap_or_default();
+            let hint = if cfg!(windows) {
+                " On Windows, install WinFsp first (winfsp.dev), then mount again."
+            } else {
+                " This machine needs FUSE to mount drives."
+            };
+            Err(format!("Vault mount failed ({}).{}{}", status, hint,
+                if log.trim().is_empty() { String::new() } else { format!(" Log: {}", log.trim().chars().take(600).collect::<String>()) }))
+        }
+        _ => {
+            *shared.vault_child.lock().unwrap() = Some(child);
+            vault_save(shared, &source, &target, true);
+            Ok(format!(
+                "{{\"ok\":true,\"mounted\":true,\"source\":{},\"target\":{},\"message\":{}}}",
+                js(&source), js(&target),
+                js(&format!("Backup vault mounted read-only at {}. You can view and copy files out; writing, moving and deleting are blocked.", target))
+            ))
+        }
+    }
+}
+fn stop_vault(shared: &Shared) -> Result<String, String> {
+    {
+        let mut guard = shared.vault_child.lock().unwrap();
+        if let Some(child) = guard.as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        *guard = None;
+    }
+    let (source, target) = vault_config(shared);
+    vault_save(shared, &source, &target, false);
+    Ok("{\"ok\":true,\"mounted\":false,\"message\":\"Backup vault unmounted. The backup data itself is untouched.\"}".to_string())
+}
+
 fn stream_preview(shared: &Shared, stream: &TcpStream, path: &str, download: bool) {
     let name = path
         .rsplit(['/', '\\'])
@@ -2337,6 +2762,7 @@ fn agent_tool_inner(shared: &Arc<Shared>, tool: &str, args: &Json) -> Result<Str
                 authorize_path(&policy, &source)?;
             }
             authorize_path(&policy, &dest)?;
+            if !dry { guard_vault_write(shared, &dest)?; }
             if !dry && !policy.allow_write {
                 return Err("Policy has allow_write off. Agents can only dry-run; enable allow_write in agent-policy.json to allow writes.".to_string());
             }
@@ -2375,6 +2801,7 @@ fn agent_tool_inner(shared: &Arc<Shared>, tool: &str, args: &Json) -> Result<Str
         "ats_mkdir" => {
             let path = arg_str(args, "path");
             authorize_path(&policy, &path)?;
+            guard_vault_write(shared, &path)?;
             if !policy.allow_write {
                 return Err("Policy has allow_write off, so agents cannot create folders.".to_string());
             }
@@ -2386,6 +2813,8 @@ fn agent_tool_inner(shared: &Arc<Shared>, tool: &str, args: &Json) -> Result<Str
             let dest = arg_str(args, "dest");
             authorize_path(&policy, &source)?;
             authorize_path(&policy, &dest)?;
+            guard_vault_write(shared, &source)?;
+            guard_vault_write(shared, &dest)?;
             if !policy.allow_write {
                 return Err("Policy has allow_write off, so agents cannot move files.".to_string());
             }
@@ -2400,6 +2829,7 @@ fn agent_tool_inner(shared: &Arc<Shared>, tool: &str, args: &Json) -> Result<Str
         "ats_delete" => {
             let path = arg_str(args, "path");
             authorize_path(&policy, &path)?;
+            guard_vault_write(shared, &path)?;
             if !policy.allow_delete {
                 return Err("Policy has allow_delete off. Agents cannot delete anything.".to_string());
             }
@@ -2638,6 +3068,33 @@ mod tests {
         assert_eq!(mime_for("tai-lieu.pdf"), "application/pdf");
         assert_eq!(sanitize_virtual_name("Drive chinh:Video"), "Drive-chinh-Video");
         assert_eq!(url_decode("drive-chinh%3AVideo%2Fa+b.mp4"), "drive-chinh:Video/a b.mp4");
+    }
+
+    #[test]
+    fn vault_blocks_writes_but_not_siblings() {
+        let src = "drive-backup:MyBackup";
+        let tgt = "Y:";
+        assert!(path_in_vault("drive-backup:MyBackup/current/a.txt", src, tgt));
+        assert!(path_in_vault("DRIVE-BACKUP:mybackup", src, tgt));
+        assert!(path_in_vault("Y:\\current\\a.txt", src, tgt));
+        assert!(path_in_vault("y:", src, tgt));
+        assert!(!path_in_vault("drive-backup:MyBackup2/a.txt", src, tgt));
+        assert!(!path_in_vault("drive-backup:Other", src, tgt));
+        assert!(!path_in_vault("/home/user/AdamDrivikaVault2/a.txt", "/home/user/AdamDrivikaVault", ""));
+        assert!(path_in_vault("/home/user/AdamDrivikaVault/a.txt", "/home/user/AdamDrivikaVault", ""));
+    }
+    #[test]
+    fn sha256_and_masked_email() {
+        assert_eq!(sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        assert_eq!(mask_email("Adam15@Gmail.com"), "ad***15@gmail.com");
+        assert_eq!(mask_email("ab@x.io"), "a***@x.io");
+        assert!(valid_email("you@gmail.com"));
+        assert!(!valid_email("not-an-email"));
+        assert_eq!(sha256_hex(normalize_email(" You@Gmail.com ").as_bytes()),
+                   sha256_hex(b"you@gmail.com"));
     }
     #[test]
     fn ngay_thang() {

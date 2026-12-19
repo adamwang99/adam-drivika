@@ -58,7 +58,7 @@ Mounting as a drive letter on Windows uses the free WinFsp driver, installed onc
 
 ## Status
 
-Adam Drivika is in early development, version 0.7.1, and already used daily by its makers. Windows builds are not code-signed yet, so SmartScreen may warn on first install. A dedicated OAuth client, trademark checks and signed releases are on the road to public launch.
+Adam Drivika is in early development, version 0.9.0, and already used daily by its makers. Windows builds are not code-signed yet, so SmartScreen may warn on first install. A dedicated OAuth client, trademark checks and signed releases are on the road to public launch.
 
 ## Build from source
 
