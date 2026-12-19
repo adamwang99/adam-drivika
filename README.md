@@ -58,7 +58,7 @@ Mounting as a drive letter on Windows uses the free WinFsp driver, installed onc
 
 ## Status
 
-Adam Drivika is in early development, version 0.11.0, and already used daily by its makers. Windows builds are not code-signed yet, so SmartScreen may warn on first install. A dedicated OAuth client, trademark checks and signed releases are on the road to public launch.
+Adam Drivika is in early development, version 0.12.0, and already used daily by its makers. Windows builds are not code-signed yet, so SmartScreen may warn on first install. A dedicated OAuth client, trademark checks and signed releases are on the road to public launch.
 
 ## Build from source
 
@@ -77,12 +77,23 @@ adam-drivika mcp
 
 Agent policy and tools: [docs/AGENT-API.md](docs/AGENT-API.md). Security model: [SECURITY.md](SECURITY.md).
 
+## Contact
+
+Built by Adam Wang (Adam Uses AI).
+
+- Website: [adamusesai.com](https://adamusesai.com)
+- YouTube: [@adamdungai](https://www.youtube.com/@adamdungai)
+- GitHub: [adamwang99](https://github.com/adamwang99)
+- Email: [hello@adamusesai.com](mailto:hello@adamusesai.com)
+
+Found a bug or want a feature? Please [open an issue](https://github.com/adamwang99/adam-drivika/issues).
+
 ## License
 
-MIT. See [LICENSE](LICENSE). Third-party components keep their own licenses, included in release packages.
+MIT. See [LICENSE](LICENSE). Free for personal and business use, including commercial use, keeping the copyright notice. Third-party components keep their own licenses, included in release packages.
 
 ---
 
 *Adam Drivika is made by Adam Uses AI. Learn with discernment · Work with purpose.*
 
-> Provider names and logos shown are trademarks of their respective owners. Adam Drivika is not affiliated with or endorsed by Google, Telegram, Box, Microsoft or Dropbox.
+> Provider names and logos shown are trademarks of their respective owners. Adam Drivika is not affiliated with or endorsed by Google, Telegram, Discord, Box, Microsoft or Dropbox.

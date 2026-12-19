@@ -11,7 +11,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.11.0";
+const VERSION: &str = "0.12.0";
 const DEFAULT_PORT: u16 = 18766;
 
 // ---------- JSON toi thieu ----------
@@ -2047,8 +2047,59 @@ fn make_token() -> String {
     out
 }
 
+// ---------- Windows tray + console handling ----------
+// Normal app mode must not show a black terminal. CLI modes (mcp/policy/help)
+// keep stdio. `--console` forces the old behaviour for debugging.
+#[cfg(windows)]
+fn hide_console() {
+    #[link(name = "kernel32")]
+    extern "system" { fn FreeConsole() -> i32; }
+    unsafe { FreeConsole(); }
+}
+#[cfg(not(windows))]
+fn hide_console() {}
+
+fn tray_script(url: &str, pid: u32, icon: &Path) -> String {
+    // PowerShell NotifyIcon: no extra crates, uses the bundled logo.ico.
+    format!(r#"
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$iconPath = '{icon}'
+$notify = New-Object System.Windows.Forms.NotifyIcon
+if (Test-Path $iconPath) {{ $notify.Icon = New-Object System.Drawing.Icon($iconPath) }} else {{ $notify.Icon = [System.Drawing.SystemIcons]::Application }}
+$notify.Text = 'Adam Drivika'
+$notify.Visible = $true
+$menu = New-Object System.Windows.Forms.ContextMenuStrip
+$open = $menu.Items.Add('Open Adam Drivika')
+$guide = $menu.Items.Add('Open setup guide')
+$menu.Items.Add('-') | Out-Null
+$quit = $menu.Items.Add('Quit')
+$open.Add_Click({{ Start-Process '{url}' }})
+$guide.Add_Click({{ Start-Process '{url}?guide=auto' }})
+$quit.Add_Click({{ $notify.Visible = $false; Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue; [System.Windows.Forms.Application]::Exit() }})
+$notify.ContextMenuStrip = $menu
+$notify.Add_DoubleClick({{ Start-Process '{url}' }})
+[System.Windows.Forms.Application]::Run()
+"#, url = url, pid = pid, icon = icon.display().to_string().replace('\'', "''"))
+}
+
+fn start_tray(url: &str, exe_dir: &Path) {
+    if !cfg!(windows) { return; }
+    let icon = [exe_dir.join("logo.ico"), exe_dir.join("assets").join("logo.ico")]
+        .into_iter().find(|p| p.exists()).unwrap_or_else(|| exe_dir.join("logo.ico"));
+    let script = tray_script(url, std::process::id(), &icon);
+    let _ = Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-WindowStyle", "Hidden", "-Command", &script])
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        .spawn();
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    let cli_mode = args.iter().any(|a| a == "mcp" || a == "policy" || a == "--help" || a == "-h" || a == "help");
+    let debug_console = args.iter().any(|a| a == "--console")
+        || std::env::var("ADAM_DEBUG").map(|v| v == "1").unwrap_or(false);
+    if !cli_mode && !debug_console { hide_console(); }
     let no_browser = args.iter().any(|a| a == "--no-browser" || a == "--background")
         || std::env::var("ADAM_NO_BROWSER").map(|v| v == "1").unwrap_or(false);
     let exe_dir = std::env::current_exe()
@@ -2122,15 +2173,14 @@ fn main() {
         }
     };
     let url = format!("http://127.0.0.1:{}/", port);
-    println!("Adam Drivika {}", VERSION);
-    println!("Interface: {}", url);
-    println!("rclone: {}", shared.rclone.display());
-    println!("Agent API: POST {}/agent/tool (header X-Agent-Token, token in {})", url.trim_end_matches('/'), shared.agent_token_path.display());
-    println!("MCP for agents: run this file with the mcp argument. Policy: {}", shared.policy_path.display());
-    if bind_addr != "127.0.0.1" {
-        println!("WARNING: listening on {} for external agents over your private VPN. Use only inside your Tailscale/VPN network; never expose this port to the Internet. The interface still opens only from this computer, and external agents can only call the Agent API with a token, limited by policy.", bind_addr);
+    if debug_console {
+        println!("Adam Drivika {}", VERSION);
+        println!("Interface: {}", url);
+        if bind_addr != "127.0.0.1" {
+            println!("WARNING: listening on {} for external agents over your private VPN only; never expose this port to the Internet.", bind_addr);
+        }
     }
-    println!("Keep this window open while transfers run. Closing it stops the app.");
+    start_tray(&url, &exe_dir);
     if !no_browser {
         if cfg!(windows) {
             let _ = Command::new("cmd").args(["/c", "start", "", &url]).spawn();
@@ -3612,6 +3662,24 @@ mod tests {
         assert_eq!(url_decode("drive-chinh%3AVideo%2Fa+b.mp4"), "drive-chinh:Video/a b.mp4");
     }
 
+    #[test]
+    fn tray_script_has_menu_and_no_secrets() {
+        let sc = tray_script("http://127.0.0.1:18766/", 4242, Path::new(r"C:\Drivika\logo.ico"));
+        assert!(sc.contains("Open Adam Drivika"));
+        assert!(sc.contains("Open setup guide"));
+        assert!(sc.contains("?guide=auto"));
+        assert!(sc.contains("Stop-Process -Id 4242"));
+        assert!(sc.contains("logo.ico"));
+        assert!(!sc.contains("agent-token"));
+    }
+    #[test]
+    fn ui_drive_card_uses_safe_arg_escaping() {
+        // Regression: onclick="openDriveCard('C:\\')" was invalid JS, so
+        // drive cards did nothing on Windows. Cards must use arg(path).
+        assert!(INDEX_HTML.contains("openDriveCard('+arg(path)+')"));
+        assert!(INDEX_HTML.contains("function arg(v){return esc(JSON.stringify"));
+        assert!(!INDEX_HTML.contains(r"openDriveCard(\''+esc(path)"));
+    }
     #[test]
     fn vault_blocks_writes_but_not_siblings() {
         let src = "drive-backup:MyBackup";
