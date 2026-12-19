@@ -83,6 +83,6 @@ MIT. See [LICENSE](LICENSE). Third-party components keep their own licenses, inc
 
 ---
 
-*Adam Drivika is made by Adam Uses AI. Học Có Chọn Lọc · Làm Có Mục Tiêu.*
+*Adam Drivika is made by Adam Uses AI. Learn with discernment · Work with purpose.*
 
 > Provider names and logos shown are trademarks of their respective owners. Adam Drivika is not affiliated with or endorsed by Google, Telegram, Box, Microsoft or Dropbox.
