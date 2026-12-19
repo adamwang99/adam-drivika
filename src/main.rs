@@ -11,7 +11,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.12.0";
+const VERSION: &str = "0.13.0";
 const DEFAULT_PORT: u16 = 18766;
 
 // ---------- JSON toi thieu ----------
