@@ -1,6 +1,7 @@
-// Adam Drivika 0.1.0 - ban noi bo Van phong AI.
-// Rust std-only, giao dien web local 127.0.0.1, loi chuyen file la rclone (MIT).
-// App khong doc mat khau/token Google: OAuth do rclone giu trong config tren may nguoi dung.
+// Adam Drivika - free desktop app by Adam Uses AI.
+// Rust, local web interface on 127.0.0.1, transfer engine bundled alongside.
+// The app never reads Google passwords or tokens: OAuth stays in the engine
+// configuration on the user's own machine.
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -305,7 +306,7 @@ struct JobInfo {
     source: String,
     dest: String,
     mode: String,
-    status: String, // cho | dang chay | xong | loi | da dung
+    status: String, // queued | running | done | error | stopped
     log_path: String,
     command: String,
     exit_code: Option<i32>,
@@ -351,7 +352,7 @@ fn run_capture(rclone: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new(rclone)
         .args(args)
         .output()
-        .map_err(|e| format!("Không chạy được rclone ({}): {}", rclone.display(), e))?;
+        .map_err(|e| format!("Could not run the transfer engine ({}): {}", rclone.display(), e))?;
     let mut text = String::from_utf8_lossy(&out.stdout).to_string();
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
@@ -390,13 +391,13 @@ fn build_job_args(job: &Json) -> Result<Vec<String>, String> {
         .unwrap_or(match speed.as_str() { "fast" => 8, "gentle" => 2, _ => 4 })
         .clamp(1, 32);
     if source_raw.is_empty() || dest_raw.is_empty() {
-        return Err("Thiếu nguồn hoặc đích.".to_string());
+        return Err("Source or destination is missing.".to_string());
     }
     if source_raw.trim_end_matches(['/', '\\']).eq_ignore_ascii_case(dest_raw.trim_end_matches(['/', '\\'])) {
-        return Err("Nguồn và đích trùng nhau, đã chặn để tránh ghi đè chính nó.".to_string());
+        return Err("Source and destination are the same; blocked to avoid overwriting itself.".to_string());
     }
     if (mode == "sync" || mode == "snapshot") && dest_is_root(&dest_raw) {
-        return Err("Đã chặn: không Sync/Backup vào gốc ổ đĩa hoặc gốc Drive. Hãy chọn một thư mục đích riêng, ví dụ gdrive:Backup-VanPhongAI.".to_string());
+        return Err("Blocked: mirror sync and backup cannot target a drive root. Choose a dedicated destination folder, for example gdrive:MyBackup.".to_string());
     }
 
     let mut args: Vec<String> = Vec::new();
@@ -405,7 +406,7 @@ fn build_job_args(job: &Json) -> Result<Vec<String>, String> {
     if let Some((kind, id)) = extract_drive_link(&source_raw) {
         if kind == "file" {
             if mode != "copy" {
-                return Err("Link một file chỉ dùng chế độ Copy an toàn.".to_string());
+                return Err("A single-file link only supports safe copy mode.".to_string());
             }
             args.push("copyurl".to_string());
             args.push(format!("https://drive.google.com/uc?export=download&id={}", id));
@@ -422,7 +423,7 @@ fn build_job_args(job: &Json) -> Result<Vec<String>, String> {
         // Khong nhung API key dung chung vao app.
         let via = job.get("via_remote").map(|v| v.as_str()).unwrap_or("").trim().to_string();
         if via.is_empty() {
-            return Err("Link thư mục Drive cần chọn một Drive đã kết nối để đọc (chỉ-đọc cũng được). Hãy kết nối một Drive trước rồi chọn ở ô “Drive dùng để đọc link”.".to_string());
+            return Err("A Drive folder link needs a connected Drive to read it (read-only works). Connect a Drive first, then choose it in “Drive used to read the link”.".to_string());
         }
         extra_flags.push(format!("--drive-root-folder-id={}", id));
         return finish_transfer_args(format!("{}:", via), dest_raw, &mode, dry, checksum, exclude_secrets, transfers, &speed, extra_flags);
@@ -451,7 +452,7 @@ fn finish_transfer_args(
             args.push("sync".to_string());
             final_dest = join_path(&dest, "current");
         }
-        _ => return Err(format!("Chế độ không hợp lệ: {}", mode)),
+        _ => return Err(format!("Invalid mode: {}", mode)),
     }
     args.push(source.clone());
     args.push(final_dest);
@@ -514,7 +515,7 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
                 source: j.get("source").map(|v| v.as_str()).unwrap_or("").to_string(),
                 dest: j.get("dest").map(|v| v.as_str()).unwrap_or("").to_string(),
                 mode: j.get("mode").map(|v| v.as_str()).unwrap_or("copy").to_string(),
-                status: "chờ".to_string(),
+                status: "queued".to_string(),
                 log_path: String::new(),
                 command: String::new(),
                 exit_code: None,
@@ -526,7 +527,7 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
         if shared.queue.lock().unwrap().stop_requested {
             let mut q = shared.queue.lock().unwrap();
             for j in q.jobs.iter_mut().skip(idx) {
-                j.status = "đã dừng".to_string();
+                j.status = "stopped".to_string();
             }
             break;
         }
@@ -536,9 +537,9 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
         let args = match build_job_args(&inputs[idx]) {
             Ok(a) => a,
             Err(e) => {
-                let _ = fs::write(&log_path, format!("LỖI CẤU HÌNH: {}\n", e));
+                let _ = fs::write(&log_path, format!("CONFIGURATION ERROR: {}\n", e));
                 let mut q = shared.queue.lock().unwrap();
-                q.jobs[idx].status = "lỗi".to_string();
+                q.jobs[idx].status = "error".to_string();
                 q.jobs[idx].log_path = log_path.to_string_lossy().to_string();
                 continue;
             }
@@ -550,7 +551,7 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
         );
         {
             let mut q = shared.queue.lock().unwrap();
-            q.jobs[idx].status = "đang chạy".to_string();
+            q.jobs[idx].status = "running".to_string();
             q.jobs[idx].log_path = log_path.to_string_lossy().to_string();
             q.jobs[idx].command = display.clone();
         }
@@ -558,8 +559,8 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
             Ok(f) => f,
             Err(e) => {
                 let mut q = shared.queue.lock().unwrap();
-                q.jobs[idx].status = "lỗi".to_string();
-                q.jobs[idx].command = format!("{} | không tạo được log: {}", display, e);
+                q.jobs[idx].status = "error".to_string();
+                q.jobs[idx].command = format!("{} | could not create log: {}", display, e);
                 continue;
             }
         };
@@ -568,7 +569,7 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
             Ok(f) => f,
             Err(_) => {
                 let mut q = shared.queue.lock().unwrap();
-                q.jobs[idx].status = "lỗi".to_string();
+                q.jobs[idx].status = "error".to_string();
                 continue;
             }
         };
@@ -580,9 +581,9 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
         let child = match child {
             Ok(c) => c,
             Err(e) => {
-                let _ = fs::write(&log_path, format!("Không chạy được rclone: {}\n", e));
+                let _ = fs::write(&log_path, format!("Could not run the transfer engine: {}\n", e));
                 let mut q = shared.queue.lock().unwrap();
-                q.jobs[idx].status = "lỗi".to_string();
+                q.jobs[idx].status = "error".to_string();
                 continue;
             }
         };
@@ -613,11 +614,11 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
         let mut q = shared.queue.lock().unwrap();
         q.jobs[idx].exit_code = exit_code;
         q.jobs[idx].status = if stopped && exit_code != Some(0) {
-            "đã dừng".to_string()
+            "stopped".to_string()
         } else if exit_code == Some(0) {
-            "xong".to_string()
+            "done".to_string()
         } else {
-            "lỗi".to_string()
+            "error".to_string()
         };
     }
     let mut q = shared.queue.lock().unwrap();
@@ -653,7 +654,7 @@ fn dir_size(path: &Path) -> (u64, u64) {
 fn scan_local(path: &str) -> Result<String, String> {
     let root = Path::new(path);
     if !root.exists() {
-        return Err(format!("Không thấy đường dẫn: {}", path));
+        return Err(format!("Path not found: {}", path));
     }
     let mut items: Vec<(String, String, u64, u64)> = Vec::new();
     if root.is_file() {
@@ -800,7 +801,7 @@ fn parse_reg_uninstall(text: &str) -> Vec<SoftItem> {
 }
 fn list_software() -> String {
     if !cfg!(windows) {
-        return "{\"ok\":true,\"note\":\"Tab Phần mềm chỉ đọc Registry trên Windows. Bản Linux dùng để kiểm thử chuyển file và dung lượng.\",\"items\":[]}".to_string();
+        return "{\"ok\":true,\"note\":\"The Software tab reads the Registry on Windows only.\",\"items\":[]}".to_string();
     }
     let mut all: Vec<SoftItem> = Vec::new();
     for key in [
@@ -830,7 +831,7 @@ fn list_software() -> String {
         })
         .collect();
     format!(
-        "{{\"ok\":true,\"note\":\"Dung lượng EstimatedSize do trình cài đặt khai báo, có thể lệch thực tế.\",\"total_bytes\":{},\"items\":[{}]}}",
+        "{{\"ok\":true,\"note\":\"Sizes are the EstimatedSize declared by each installer and can differ from reality.\",\"total_bytes\":{},\"items\":[{}]}}",
         total,
         arr.join(",")
     )
@@ -840,7 +841,7 @@ fn list_software() -> String {
 fn status_json(shared: &Shared) -> String {
     let version = run_capture(&shared.rclone, &["version"])
         .map(|t| t.lines().next().unwrap_or("").trim().to_string())
-        .unwrap_or_else(|e| format!("Không thấy rclone: {}", e));
+        .unwrap_or_else(|e| format!("Transfer engine not found: {}", e));
     let remotes = list_remotes(&shared.rclone);
     let config = run_capture(&shared.rclone, &["config", "file"])
         .map(|t| t.lines().last().unwrap_or("").trim().to_string())
@@ -895,15 +896,15 @@ fn connect_drive(shared: &Shared, body: &Json) -> Result<String, String> {
         || name.len() > 40
         || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
-        return Err("Tên Drive chỉ gồm chữ không dấu, số, gạch ngang hoặc gạch dưới. Ví dụ: drive-chinh, drive-backup.".to_string());
+        return Err("Drive names may only contain plain letters, digits, hyphens or underscores. Example: drive-main, drive-backup.".to_string());
     }
     if list_remotes(&shared.rclone).iter().any(|r| r.eq_ignore_ascii_case(&name)) {
-        return Err(format!("Đã có Drive tên “{}”. Hãy dùng tên khác.", name));
+        return Err(format!("A Drive named “{}” already exists. Choose another name.", name));
     }
     let scope = if readonly { "scope=drive.readonly" } else { "scope=drive" };
     let rclone_disp = shared.rclone.to_string_lossy().to_string();
     if cfg!(windows) {
-        let bat = std::env::temp_dir().join(format!("adam-transfer-connect-{}.bat", name));
+        let bat = std::env::temp_dir().join(format!("adam-drivika-connect-{}.bat", name));
         let content = format!(
             "@echo off\r\nchcp 65001 >nul\r\necho Dang ket noi Google Drive: {}\r\necho Trinh duyet se mo trang dang nhap Google. Man hinh hien ten rclone la dung, vi day la loi ma nguon mo.\r\necho.\r\n\"{}\" config create {} drive {}\r\necho.\r\necho Xong thi dong cua so nay, quay lai Adam Drivika va bam Tai lai trang.\r\npause\r\n",
             name, rclone_disp, name, scope
@@ -915,7 +916,7 @@ fn connect_drive(shared: &Shared, body: &Json) -> Result<String, String> {
             .map_err(|e| e.to_string())?;
         Ok(format!(
             "{{\"ok\":true,\"message\":{}}}",
-            js("Đã mở cửa sổ kết nối. Đăng nhập Google trong trình duyệt, xong quay lại đây tải lại trang.")
+            js("Connection window opened. Sign in to Google in your browser, then come back and reload this page.")
         ))
     } else {
         // Linux: thu mo terminal, khong duoc thi tra lenh de chay tay.
@@ -929,13 +930,13 @@ fn connect_drive(shared: &Shared, body: &Json) -> Result<String, String> {
             if spawned.is_ok() {
                 return Ok(format!(
                     "{{\"ok\":true,\"message\":{}}}",
-                    js("Đã mở cửa sổ kết nối. Đăng nhập Google trong trình duyệt, xong quay lại đây tải lại trang.")
+                    js("Connection window opened. Sign in to Google in your browser, then come back and reload this page.")
                 ));
             }
         }
         Ok(format!(
             "{{\"ok\":true,\"message\":{}}}",
-            js(&format!("Hãy chạy lệnh này trong terminal: {}", cmdline))
+            js(&format!("Run this command in a terminal: {}", cmdline))
         ))
     }
 }
@@ -945,13 +946,13 @@ fn connect_telegram(shared: &Shared, body: &Json) -> Result<String, String> {
     let api_id = body.get("api_id").map(|v| v.as_str()).unwrap_or("").trim().to_string();
     let api_hash = body.get("api_hash").map(|v| v.as_str()).unwrap_or("").trim().to_string();
     if name.is_empty() || name.len() > 40 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-        return Err("Tên kho Telegram chỉ gồm chữ không dấu, số, gạch ngang hoặc gạch dưới. Ví dụ: telegram-phu.".to_string());
+        return Err("Telegram store names may only contain plain letters, digits, hyphens or underscores. Example: telegram-spare.".to_string());
     }
     if api_id.is_empty() || !api_id.chars().all(|c| c.is_ascii_digit()) || api_hash.len() < 16 || !api_hash.chars().all(|c| c.is_ascii_alphanumeric()) {
-        return Err("Cần API ID (số) và API hash lấy tại my.telegram.org/apps bằng chính tài khoản Telegram sẽ làm kho phụ.".to_string());
+        return Err("An API ID (numeric) and API hash are required, from my.telegram.org/apps using the Telegram account that will be the spare store.".to_string());
     }
     if list_remotes(&shared.rclone).iter().any(|r| r.eq_ignore_ascii_case(&name)) {
-        return Err(format!("Đã có kho tên “{}”. Hãy dùng tên khác.", name));
+        return Err(format!("A store named “{}” already exists. Choose another name.", name));
     }
     let rclone_disp = shared.rclone.to_string_lossy().to_string();
     if cfg!(windows) {
@@ -959,7 +960,7 @@ fn connect_telegram(shared: &Shared, body: &Json) -> Result<String, String> {
         let content = format!("@echo off\r\nchcp 65001 >nul\r\necho Ket noi Telegram lam kho phu: {}\r\necho Nhap so dien thoai dang +84..., ma Telegram gui ve, va mat khau 2 lop neu co.\r\necho.\r\n\"{}\" config create {} telegram api_id={} api_hash={}\r\necho.\r\necho Xong thi dong cua so nay, quay lai ung dung va bam Tai lai trang.\r\npause\r\n", name, rclone_disp, name, api_id, api_hash);
         fs::write(&bat, content).map_err(|e| e.to_string())?;
         Command::new("cmd").args(["/c", "start", "", &bat.to_string_lossy()]).spawn().map_err(|e| e.to_string())?;
-        Ok(format!("{{\"ok\":true,\"message\":{}}}", js("Đã mở cửa sổ kết nối Telegram. Nhập số điện thoại dạng +84, mã Telegram gửi về và mật khẩu hai lớp nếu có. Xong quay lại đây tải lại trang.")))
+        Ok(format!("{{\"ok\":true,\"message\":{}}}", js("Telegram connection window opened. Enter your phone number in international format, the code Telegram sends you, and your two-step password if you have one. Then come back and reload this page.")))
     } else {
         let cmdline = format!("{} config create {} telegram api_id={} api_hash={}", quote_arg(&rclone_disp), name, api_id, api_hash);
         for term in ["xterm", "gnome-terminal", "konsole"] {
@@ -969,16 +970,16 @@ fn connect_telegram(shared: &Shared, body: &Json) -> Result<String, String> {
                 Command::new(term).args(["-e", "bash", "-lc", &format!("{}; read -p 'Nhan Enter de dong' _", cmdline)]).spawn()
             };
             if spawned.is_ok() {
-                return Ok(format!("{{\"ok\":true,\"message\":{}}}", js("Đã mở cửa sổ kết nối Telegram. Nhập số điện thoại dạng +84, mã Telegram gửi về và mật khẩu hai lớp nếu có.")));
+                return Ok(format!("{{\"ok\":true,\"message\":{}}}", js("Telegram connection window opened. Enter your phone number in international format, the code Telegram sends you, and your two-step password if you have one.")));
             }
         }
-        Ok(format!("{{\"ok\":true,\"message\":{}}}", js(&format!("Hãy chạy lệnh này trong terminal: {}", cmdline))))
+        Ok(format!("{{\"ok\":true,\"message\":{}}}", js(&format!("Run this command in a terminal: {}", cmdline))))
     }
 }
 fn open_local_path(body: &Json) -> Result<String, String> {
     let path = body.get("path").map(|v| v.as_str()).unwrap_or("").trim().to_string();
     if path.is_empty() || is_remote_path(&path) || !Path::new(&path).exists() {
-        return Err("Chỉ mở được thư mục/file trên máy này và đường dẫn phải tồn tại.".to_string());
+        return Err("Only existing files and folders on this computer can be opened.".to_string());
     }
     let result = if cfg!(windows) {
         Command::new("explorer").arg(&path).spawn()
@@ -1001,19 +1002,74 @@ fn power_action(body: &Json) -> Result<String, String> {
                 .arg("powrprof.dll,SetSuspendState")
                 .args(["0", "1", "0"])
                 .spawn(),
-            _ => return Err("Hành động nguồn không hợp lệ.".to_string()),
+            _ => return Err("Invalid power action.".to_string()),
         }
     } else {
         match action {
             "shutdown" => Command::new("systemctl").arg("poweroff").spawn(),
             "sleep" => Command::new("systemctl").arg("suspend").spawn(),
-            _ => return Err("Hành động nguồn không hợp lệ.".to_string()),
+            _ => return Err("Invalid power action.".to_string()),
         }
     };
     result.map_err(|e| e.to_string())?;
     Ok("{\"ok\":true}".to_string())
 }
 
+
+// Local drive capacity for the This PC view. Windows: Win32_LogicalDisk via
+// PowerShell (size, free space, volume label). Linux/macOS: df -kP per path.
+// Anything that cannot be measured is reported as -1, never invented.
+fn local_capacity_rows() -> Vec<String> {
+    let mut rows = Vec::new();
+    if cfg!(windows) {
+        let out = Command::new("powershell")
+            .args(["-NoProfile", "-Command",
+                "Get-CimInstance Win32_LogicalDisk | ForEach-Object { \"$($_.DeviceID)|$($_.VolumeName)|$($_.Size)|$($_.FreeSpace)\" }"])
+            .output();
+        if let Ok(out) = out {
+            for line in String::from_utf8_lossy(&out.stdout).lines() {
+                let parts: Vec<&str> = line.trim().split('|').collect();
+                if parts.len() != 4 || parts[0].is_empty() { continue; }
+                let total: f64 = parts[2].parse().unwrap_or(-1.0);
+                let free: f64 = parts[3].parse().unwrap_or(-1.0);
+                let used = if total > 0.0 && free >= 0.0 { total - free } else { -1.0 };
+                rows.push(format!(
+                    "{{\"name\":{},\"path\":{},\"label\":{},\"total\":{},\"used\":{},\"free\":{}}}",
+                    js(parts[0]), js(&format!("{}\\", parts[0])), js(parts[1]), total, used, free
+                ));
+            }
+        }
+        if rows.is_empty() {
+            for d in local_drives() {
+                rows.push(format!(
+                    "{{\"name\":{},\"path\":{},\"label\":\"\",\"total\":-1,\"used\":-1,\"free\":-1}}",
+                    js(d.trim_end_matches('\\')), js(&d)
+                ));
+            }
+        }
+    } else {
+        for d in local_drives() {
+            let (mut total, mut free) = (-1.0f64, -1.0f64);
+            if let Ok(out) = Command::new("df").args(["-kP", &d]).output() {
+                let text = String::from_utf8_lossy(&out.stdout).to_string();
+                if let Some(line) = text.lines().nth(1) {
+                    let cols: Vec<&str> = line.split_whitespace().collect();
+                    if cols.len() >= 4 {
+                        total = cols[1].parse::<f64>().map(|v| v * 1024.0).unwrap_or(-1.0);
+                        free = cols[3].parse::<f64>().map(|v| v * 1024.0).unwrap_or(-1.0);
+                    }
+                }
+            }
+            let used = if total > 0.0 && free >= 0.0 { total - free } else { -1.0 };
+            let name = if d == "/" { "System (/)".to_string() } else { d.clone() };
+            rows.push(format!(
+                "{{\"name\":{},\"path\":{},\"label\":\"\",\"total\":{},\"used\":{},\"free\":{}}}",
+                js(&name), js(&d), total, used, free
+            ));
+        }
+    }
+    rows
+}
 fn capacity_json(shared: &Arc<Shared>) -> Result<String, String> {
     // Tong quan dung luong tung kho: hoi chinh nha cung cap qua about --json.
     // Kho khong bao tong (vd Telegram) ghi unknown, khong cong vao tong.
@@ -1033,8 +1089,8 @@ fn capacity_json(shared: &Arc<Shared>) -> Result<String, String> {
         ));
     }
     Ok(format!(
-        "{{\"ok\":true,\"total\":{},\"used\":{},\"free\":{},\"stores\":[{}]}}",
-        total, used, free, rows.join(",")
+        "{{\"ok\":true,\"total\":{},\"used\":{},\"free\":{},\"stores\":[{}],\"local\":[{}]}}",
+        total, used, free, rows.join(","), local_capacity_rows().join(",")
     ))
 }
 
@@ -1062,7 +1118,7 @@ fn handle_api(shared: &Arc<Shared>, method: &str, path: &str, body_text: &str) -
         ("POST", "/api/scan") => {
             let p = body.get("path").map(|v| v.as_str()).unwrap_or("").trim().to_string();
             if p.is_empty() {
-                Err("Hãy nhập đường dẫn máy tính hoặc remote:path, ví dụ C:\\Users hoặc drive-chinh:ThuMuc.".to_string())
+                Err("Enter a local path or remote:path, for example C:\\Users or drive-main:Folder.".to_string())
             } else if is_remote_path(&p) {
                 scan_remote(shared, &p)
             } else {
@@ -1072,13 +1128,13 @@ fn handle_api(shared: &Arc<Shared>, method: &str, path: &str, body_text: &str) -
         ("POST", "/api/jobs") => {
             let jobs = body.get("jobs").map(|v| v.as_arr()).unwrap_or_default();
             if jobs.is_empty() {
-                Err("Hàng đợi đang trống.".to_string())
+                Err("The queue is empty.".to_string())
             } else if shared.queue.lock().unwrap().running {
-                Err("Đang có hàng đợi chạy. Hãy chờ xong hoặc bấm Dừng.".to_string())
+                Err("A queue is already running. Wait for it to finish or press Stop.".to_string())
             } else {
                 let shared2 = shared.clone();
                 std::thread::spawn(move || run_queue(shared2, jobs));
-                Ok("{\"ok\":true,\"message\":\"Đã bắt đầu hàng đợi.\"}".to_string())
+                Ok("{\"ok\":true,\"message\":\"Queue started.\"}".to_string())
             }
         }
         ("GET", "/api/backup/profiles") => Ok(backup_profiles_json(shared)),
@@ -1091,9 +1147,9 @@ fn handle_api(shared: &Arc<Shared>, method: &str, path: &str, body_text: &str) -
             if let Some(child) = shared.child.lock().unwrap().as_mut() {
                 let _ = child.kill();
             }
-            Ok("{\"ok\":true,\"message\":\"Đã gửi lệnh dừng.\"}".to_string())
+            Ok("{\"ok\":true,\"message\":\"Stop requested.\"}".to_string())
         }
-        _ => Err(format!("Không có API {} {}", method, path)),
+        _ => Err(format!("No such API: {} {}", method, path)),
     };
     match result {
         Ok(text) => (200, text),
@@ -1172,12 +1228,12 @@ fn handle_conn(shared: Arc<Shared>, stream: TcpStream) {
         return;
     }
     let (status, content_type, payload) = if !peer_loopback && !path.starts_with("/agent/") {
-        (403, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"Giao diện chỉ mở từ chính máy này. Agent ngoài dùng Agent API /agent/tool kèm X-Agent-Token.\"}".to_string())
+        (403, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"The interface only opens from this computer. External agents use the Agent API at /agent/tool with an X-Agent-Token.\"}".to_string())
     } else if path == "/" {
         (200, "text/html; charset=utf-8", INDEX_HTML.replace("__TOKEN__", &shared.token).replace("__VERSION__", VERSION))
     } else if path.starts_with("/agent/") {
         if !agent_token_ok {
-            (403, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"Thiếu hoặc sai X-Agent-Token. Token nằm trong file agent-token.txt cạnh ứng dụng.\"}".to_string())
+            (403, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"Missing or wrong X-Agent-Token. The token is in agent-token.txt next to the app.\"}".to_string())
         } else if method == "GET" && path == "/agent/status" {
             match agent_tool(&shared, "ats_status", &Json::Obj(Vec::new())) {
                 Ok(text) => (200, "application/json; charset=utf-8", text),
@@ -1198,7 +1254,7 @@ fn handle_conn(shared: Arc<Shared>, stream: TcpStream) {
         }
     } else if path.starts_with("/api/") {
         if !token_ok {
-            (403, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"Thiếu mã phiên. Hãy mở lại trang từ cửa sổ ứng dụng.\"}".to_string())
+            (403, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"Missing session token. Reopen the page from the app window.\"}".to_string())
         } else {
             let (s, text) = handle_api(&shared, &method, &path, &body_text);
             (s, "application/json; charset=utf-8", text)
@@ -1278,10 +1334,10 @@ fn main() {
     }
     if args.iter().any(|a| a == "--help" || a == "-h" || a == "help") {
         println!("Adam Drivika {}", VERSION);
-        println!("  (khong tham so)  Mo giao dien web local");
-        println!("  mcp              Chay MCP server qua stdio cho agent");
-        println!("  policy           In policy agent va duong dan file token");
-        println!("  --no-browser     Mo giao dien nhung khong tu mo trinh duyet");
+        println!("  (no arguments)   Open the local web interface");
+        println!("  mcp              Run the MCP server over stdio for agents");
+        println!("  policy           Print the agent policy and token file path");
+        println!("  --no-browser     Open the interface without launching a browser");
         return;
     }
     let base_port: u16 = std::env::var("ADAM_TRANSFER_PORT")
@@ -1306,20 +1362,20 @@ fn main() {
     let listener = match listener {
         Some(l) => l,
         None => {
-            eprintln!("Không mở được cổng local {}-{}.", base_port, base_port + 19);
+            eprintln!("Could not open a local port in {}-{}.", base_port, base_port + 19);
             std::process::exit(1);
         }
     };
     let url = format!("http://127.0.0.1:{}/", port);
-    println!("Adam Drivika {} (nội bộ Văn phòng AI)", VERSION);
-    println!("Giao diện: {}", url);
+    println!("Adam Drivika {}", VERSION);
+    println!("Interface: {}", url);
     println!("rclone: {}", shared.rclone.display());
-    println!("Agent API: POST {}/agent/tool (header X-Agent-Token, token trong {})", url.trim_end_matches('/'), shared.agent_token_path.display());
-    println!("MCP cho agent: chay file nay voi tham so mcp. Policy: {}", shared.policy_path.display());
+    println!("Agent API: POST {}/agent/tool (header X-Agent-Token, token in {})", url.trim_end_matches('/'), shared.agent_token_path.display());
+    println!("MCP for agents: run this file with the mcp argument. Policy: {}", shared.policy_path.display());
     if bind_addr != "127.0.0.1" {
-        println!("CẢNH BÁO: đang nghe ở {} cho agent ngoài qua VPN riêng. Chỉ dùng trong mạng Tailscale/VPN của anh, không mở cổng ra Internet. Giao diện vẫn chỉ mở từ chính máy này, agent ngoài chỉ gọi được Agent API bằng token và bị giới hạn bởi policy.", bind_addr);
+        println!("WARNING: listening on {} for external agents over your private VPN. Use only inside your Tailscale/VPN network; never expose this port to the Internet. The interface still opens only from this computer, and external agents can only call the Agent API with a token, limited by policy.", bind_addr);
     }
-    println!("Giữ cửa sổ này mở khi đang chuyển file. Đóng cửa sổ là dừng ứng dụng.");
+    println!("Keep this window open while transfers run. Closing it stops the app.");
     if !no_browser {
         if cfg!(windows) {
             let _ = Command::new("cmd").args(["/c", "start", "", &url]).spawn();
@@ -1351,19 +1407,19 @@ fn explore_copy_move(shared: &Shared, body: &Json, is_move: bool) -> Result<Stri
     let is_dir = body.get("is_dir").map(|v| v.as_bool()).unwrap_or(false);
     let overwrite = body.get("overwrite").map(|v| v.as_bool()).unwrap_or(false);
     if source.is_empty() || dest_dir.is_empty() {
-        return Err("Thiếu nguồn hoặc thư mục đích.".to_string());
+        return Err("Source or destination folder is missing.".to_string());
     }
     let name = source.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("").to_string();
     if name.is_empty() || name.ends_with(':') {
-        return Err("Không sao chép được gốc ổ đĩa hoặc gốc Drive.".to_string());
+        return Err("A drive root cannot be copied.".to_string());
     }
     let sep = if is_remote_path(&dest_dir) || dest_dir.contains('/') { "/" } else { "\\" };
     let target = format!("{}{}{}", dest_dir.trim_end_matches(['/', '\\']), sep, name);
     if target.eq_ignore_ascii_case(&source) {
-        return Err("Đích trùng nguồn, đã chặn.".to_string());
+        return Err("Destination equals the source; blocked.".to_string());
     }
     if is_dir && target.to_lowercase().starts_with(&format!("{}{}", source.trim_end_matches(['/', '\\']).to_lowercase(), sep)) {
-        return Err("Không dán thư mục vào chính nó.".to_string());
+        return Err("A folder cannot be pasted into itself.".to_string());
     }
     // Kiem tra trung ten bang lsjson cua dich.
     let exists = run_capture(&shared.rclone, &["lsjson", &target]).map(|t| t.trim() != "null" && !t.trim().is_empty()).unwrap_or(false);
@@ -1379,7 +1435,7 @@ fn explore_copy_move(shared: &Shared, body: &Json, is_move: bool) -> Result<Stri
     }
     args.push("--checksum");
     run_capture(&shared.rclone, &args)?;
-    Ok(format!("{{\"ok\":true,\"message\":{}}}", js(&format!("{} «{}» vào {} thành công.", if is_move { "Đã chuyển" } else { "Đã sao chép" }, name, dest_dir))))
+    Ok(format!("{{\"ok\":true,\"message\":{}}}", js(&format!("{} “{}” into {} successfully.", if is_move { "Moved" } else { "Copied" }, name, dest_dir))))
 }
 
 // ---------- Backup tu dong 2 Drive + kiem khoi phuc (v0.5) ----------
@@ -1394,7 +1450,7 @@ fn backup_profiles(shared: &Shared) -> Vec<Json> {
 }
 fn backup_save_all(shared: &Shared, profiles: &[Json]) -> Result<(), String> {
     let text = json_compact(&Json::Arr(profiles.to_vec()));
-    fs::write(&shared.backup_path, text).map_err(|e| format!("Không ghi được hồ sơ backup: {}", e))
+    fs::write(&shared.backup_path, text).map_err(|e| format!("Could not write backup profiles: {}", e))
 }
 fn backup_profiles_json(shared: &Shared) -> String {
     format!("{{\"ok\":true,\"profiles\":{}}}", json_compact(&Json::Arr(backup_profiles(shared))))
@@ -1407,10 +1463,10 @@ fn save_backup_profile(shared: &Shared, body: &Json) -> Result<String, String> {
     let source = profile_field(body, "source").trim().to_string();
     let dest = profile_field(body, "dest").trim().to_string();
     if name.is_empty() || source.is_empty() || dest.is_empty() {
-        return Err("Hãy điền tên hồ sơ, Drive nguồn và thư mục Drive backup.".to_string());
+        return Err("Fill in the profile name, source Drive and backup Drive folder.".to_string());
     }
     if dest_is_root(&dest) {
-        return Err("Đã chặn: thư mục backup không được là gốc Drive. Ví dụ drive-backup:Backup-VanPhongAI.".to_string());
+        return Err("Blocked: the backup folder cannot be a Drive root. Example: drive-backup:MyBackup.".to_string());
     }
     let hour = body.get("hour").map(|v| v.as_f64() as i64).unwrap_or(2).clamp(0, 23);
     let minute = body.get("minute").map(|v| v.as_f64() as i64).unwrap_or(7).clamp(0, 59);
@@ -1438,19 +1494,19 @@ fn save_backup_profile(shared: &Shared, body: &Json) -> Result<String, String> {
     profiles.retain(|p| profile_field(p, "name") != name);
     profiles.push(profile);
     backup_save_all(shared, &profiles)?;
-    Ok(format!("{{\"ok\":true,\"message\":{}}}", js(&format!("Đã lưu hồ sơ backup «{}», chạy lúc {:02}:{:02} giờ Việt Nam theo lịch đã chọn khi ứng dụng đang mở.", name, hour, minute))))
+    Ok(format!("{{\"ok\":true,\"message\":{}}}", js(&format!("Backup profile “{}” saved; it runs at {:02}:{:02} Vietnam time (UTC+7) on the chosen schedule while the app is open.", name, hour, minute))))
 }
 fn delete_backup_profile(shared: &Shared, body: &Json) -> Result<String, String> {
     let name = profile_field(body, "name");
     let mut profiles = backup_profiles(shared);
     profiles.retain(|p| profile_field(p, "name") != name);
     backup_save_all(shared, &profiles)?;
-    Ok("{\"ok\":true,\"message\":\"Đã xóa hồ sơ backup. Dữ liệu đã backup không bị đụng tới.\"}".to_string())
+    Ok("{\"ok\":true,\"message\":\"Backup profile deleted. Backed-up data was not touched.\"}".to_string())
 }
 fn find_profile(shared: &Shared, body: &Json) -> Result<Json, String> {
     let name = profile_field(body, "name");
     backup_profiles(shared).into_iter().find(|p| profile_field(p, "name") == name)
-        .ok_or_else(|| "Không thấy hồ sơ backup này.".to_string())
+        .ok_or_else(|| "Backup profile not found.".to_string())
 }
 fn update_profile_fields(shared: &Shared, name: &str, fields: &[(&str, &str)]) {
     let mut profiles = backup_profiles(shared);
@@ -1468,7 +1524,7 @@ fn update_profile_fields(shared: &Shared, name: &str, fields: &[(&str, &str)]) {
 }
 fn start_backup_job(shared: &Arc<Shared>, profile: &Json) -> Result<String, String> {
     if shared.queue.lock().unwrap().running {
-        return Err("Đang có hàng đợi chuyển file chạy, backup sẽ chờ lượt sau.".to_string());
+        return Err("A transfer queue is running; the backup will wait for the next slot.".to_string());
     }
     let mode = { let f = profile_field(profile, "mode"); if f.is_empty() { "snapshot".to_string() } else { f } };
     let job = Json::Obj(vec![
@@ -1499,22 +1555,22 @@ fn start_backup_job(shared: &Arc<Shared>, profile: &Json) -> Result<String, Stri
     }
     let name = profile_field(profile, "name");
     let stamp = now_stamp_vn();
-    update_profile_fields(shared, &name, &[("last_run", &stamp), ("last_result", "đang chạy")]);
+    update_profile_fields(shared, &name, &[("last_run", &stamp), ("last_result", "running")]);
     let shared2 = shared.clone();
     std::thread::spawn(move || {
         run_queue(shared2.clone(), jobs);
         let result = {
             let q = shared2.queue.lock().unwrap();
-            let done = q.jobs.iter().filter(|j| j.status == "xong").count();
+            let done = q.jobs.iter().filter(|j| j.status == "done").count();
             if done == q.jobs.len() && !q.jobs.is_empty() {
-                if q.jobs.len() > 1 { "thành công cả 2 nơi".to_string() } else { "thành công".to_string() }
+                if q.jobs.len() > 1 { "succeeded in both locations".to_string() } else { "succeeded".to_string() }
             } else {
-                format!("xong {}/{} nơi, kiểm tra nhật ký", done, q.jobs.len())
+                format!("finished {}/{} locations; check the log", done, q.jobs.len())
             }
         };
         update_profile_fields(&shared2, &name, &[("last_result", &result)]);
     });
-    Ok(format!("Đã bắt đầu backup «{}» lúc {}.", profile_field(profile, "name"), stamp))
+    Ok(format!("Backup “{}” started at {}.", profile_field(profile, "name"), stamp))
 }
 fn run_backup_now(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
     let profile = find_profile(shared, body)?;
@@ -1534,21 +1590,21 @@ fn verify_backup(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
     };
     // 1) Doi chieu nguon voi ban current (chi mot chieu, kiem hash neu co).
     let check = if source.contains("drive.google.com") {
-        Err("nguồn là link Drive nên bỏ qua đối chiếu trực tiếp".to_string())
+        Err("source is a Drive link, so direct comparison was skipped".to_string())
     } else {
         run_capture(&shared.rclone, &["check", &source, &current, "--one-way",
         "--exclude", "*.key", "--exclude", "*.pem", "--exclude", ".env",
         "--exclude", "*credential*", "--exclude", "*token*", "--exclude", "*secret*"])
     };
     let check_msg = match &check {
-        Ok(_) => "đối chiếu nguồn với bản backup: khớp".to_string(),
-        Err(e) => format!("đối chiếu có khác biệt: {}", e.lines().last().unwrap_or("").trim()),
+        Ok(_) => "source compared with backup: match".to_string(),
+        Err(e) => format!("comparison found differences: {}", e.lines().last().unwrap_or("").trim()),
     };
     // 2) Tai thu 1 file mau tu ban backup ve may, chung minh khoi phuc duoc.
     let listing = run_capture(&shared.rclone, &["lsf", "-R", "--files-only", &current]).unwrap_or_default();
     let sample = listing.lines().next().unwrap_or("").trim().to_string();
     let restore_msg = if sample.is_empty() {
-        "chưa có file nào trong bản backup để khôi phục thử".to_string()
+        "no file in the backup yet to test-restore".to_string()
     } else {
         let dir = shared.log_dir.join("restore-test").join(now_stamp_vn());
         let _ = fs::create_dir_all(&dir);
@@ -1556,9 +1612,9 @@ fn verify_backup(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
         match run_capture(&shared.rclone, &["copyto", &format!("{}/{}", current, sample), &target.to_string_lossy()]) {
             Ok(_) => {
                 let size = fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
-                format!("khôi phục thử «{}» về máy thành công ({} byte) tại {}", sample, size, target.display())
+                format!("test-restored “{}” successfully ({} bytes) to {}", sample, size, target.display())
             }
-            Err(e) => format!("khôi phục thử thất bại: {}", e.lines().last().unwrap_or("").trim()),
+            Err(e) => format!("test restore failed: {}", e.lines().last().unwrap_or("").trim()),
         }
     };
     let result = format!("{}; {}", check_msg, restore_msg);
@@ -1749,7 +1805,7 @@ fn sanitize_virtual_name(name: &str) -> String {
         .collect();
     let cleaned = cleaned.trim().trim_matches('-').to_string();
     if cleaned.is_empty() {
-        "Nguon".to_string()
+        "Source".to_string()
     } else {
         cleaned
     }
@@ -1757,7 +1813,7 @@ fn sanitize_virtual_name(name: &str) -> String {
 fn create_virtual_drive(shared: &Shared, body: &Json) -> Result<String, String> {
     let sources = body.get("sources").map(|v| v.as_arr()).unwrap_or_default();
     if sources.is_empty() {
-        return Err("Hãy chọn ít nhất một nguồn để ghép vào ổ ảo.".to_string());
+        return Err("Choose at least one source for the virtual drive.".to_string());
     }
     let mut upstreams: Vec<String> = Vec::new();
     for src in &sources {
@@ -1769,7 +1825,7 @@ fn create_virtual_drive(shared: &Shared, body: &Json) -> Result<String, String> 
         upstreams.push(format!("{}={}", name, path));
     }
     if upstreams.is_empty() {
-        return Err("Các nguồn đã chọn chưa có đường dẫn.".to_string());
+        return Err("The chosen sources have no path yet.".to_string());
     }
     let joined = upstreams.join(" ");
     let exists = list_remotes(&shared.rclone).iter().any(|r| r == "adam-virtual");
@@ -1785,7 +1841,7 @@ fn create_virtual_drive(shared: &Shared, body: &Json) -> Result<String, String> 
         )?;
     }
     Ok(format!(
-        "{{\"ok\":true,\"remote\":\"adam-virtual:\",\"sources\":[{}],\"message\":\"Đã ghép {} nguồn thành ổ ảo adam-virtual:. Mở trong Explorer của ứng dụng hoặc gắn thành ký tự ổ đĩa.\"}}",
+        "{{\"ok\":true,\"remote\":\"adam-virtual:\",\"sources\":[{}],\"message\":\"Combined {} sources into the adam-virtual: drive. Open it in the File Manager or mount it as a drive letter.\"}}",
         upstreams.iter().map(|u| js(u)).collect::<Vec<_>>().join(","),
         upstreams.len()
     ))
@@ -1800,13 +1856,13 @@ fn mount_virtual(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
     let target = body.get("target").map(|v| v.as_str()).unwrap_or("").trim().to_string();
     let read_only = body.get("read_only").map(|v| v.as_bool()).unwrap_or(false);
     if target.is_empty() {
-        return Err("Hãy chọn ký tự ổ đĩa, ví dụ X: (Windows) hoặc thư mục trống (Linux/macOS).".to_string());
+        return Err("Choose a drive letter, e.g. X: (Windows), or an empty folder (Linux/macOS).".to_string());
     }
     {
         let mut guard = shared.mount_child.lock().unwrap();
         if let Some(child) = guard.as_mut() {
             if child.try_wait().map(|s| s.is_none()).unwrap_or(false) {
-                return Err("Đang có một ổ ảo đang gắn. Hãy tháo ổ cũ trước.".to_string());
+                return Err("A virtual drive is already mounted. Unmount it first.".to_string());
             }
         }
         *guard = None;
@@ -1837,24 +1893,24 @@ fn mount_virtual(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
         .stdout(Stdio::from(log_file))
         .stderr(Stdio::from(log_file2))
         .spawn()
-        .map_err(|e| format!("Không chạy được rclone mount: {}", e))?;
+        .map_err(|e| format!("Could not run the mount engine: {}", e))?;
     std::thread::sleep(std::time::Duration::from_millis(2500));
     match child.try_wait() {
         Ok(Some(status)) => {
             let log = fs::read_to_string(&log_path).unwrap_or_default();
             let hint = if cfg!(windows) {
-                " Trên Windows cần cài WinFsp trước (winfsp.dev), rồi gắn lại."
+                " On Windows, install WinFsp first (winfsp.dev), then mount again."
             } else {
-                " Máy này cần FUSE để gắn ổ."
+                " This machine needs FUSE to mount drives."
             };
             Err(format!(
-                "Gắn ổ thất bại ({}).{}{}",
+                "Mount failed ({}).{}{}",
                 status,
                 hint,
                 if log.trim().is_empty() {
                     String::new()
                 } else {
-                    format!(" Nhật ký: {}", log.trim().chars().take(600).collect::<String>())
+                    format!(" Log: {}", log.trim().chars().take(600).collect::<String>())
                 }
             ))
         }
@@ -1862,7 +1918,7 @@ fn mount_virtual(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
             *shared.mount_child.lock().unwrap() = Some(child);
             *shared.mount_info.lock().unwrap() = format!("{} -> {}", remote, target);
             Ok(format!(
-                "{{\"ok\":true,\"mounted\":{},\"message\":\"Đã gắn {} thành ổ {}. Mở File Explorer của Windows để dùng như ổ cứng thường.\"}}",
+                "{{\"ok\":true,\"mounted\":{},\"message\":\"Mounted {} as drive {}. Open it in your file explorer and use it like a normal disk.\"}}",
                 js(&target),
                 remote,
                 target
@@ -1878,7 +1934,7 @@ fn unmount_virtual(shared: &Shared) -> Result<String, String> {
     }
     *guard = None;
     *shared.mount_info.lock().unwrap() = String::new();
-    Ok("{\"ok\":true,\"message\":\"Đã tháo ổ ảo.\"}".to_string())
+    Ok("{\"ok\":true,\"message\":\"Virtual drive unmounted.\"}".to_string())
 }
 fn stream_preview(shared: &Shared, stream: &TcpStream, path: &str, download: bool) {
     let name = path
@@ -1896,7 +1952,7 @@ fn stream_preview(shared: &Shared, stream: &TcpStream, path: &str, download: boo
         Ok(c) => c,
         Err(e) => {
             let mut s = stream;
-            let payload = format!("Không đọc được file: {}", e);
+            let payload = format!("Could not read file: {}", e);
             let _ = write!(
                 s,
                 "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -2104,7 +2160,7 @@ fn is_absolute_local(path: &str) -> bool {
 fn authorize_path(policy: &AgentPolicy, path: &str) -> Result<(), String> {
     let path = path.trim();
     if path.is_empty() {
-        return Err("Thiếu đường dẫn.".to_string());
+        return Err("Path is missing.".to_string());
     }
     if is_remote_path(path) {
         let name = path.split(':').next().unwrap_or("");
@@ -2112,12 +2168,12 @@ fn authorize_path(policy: &AgentPolicy, path: &str) -> Result<(), String> {
             return Ok(());
         }
         return Err(format!(
-            "Remote “{}” chưa nằm trong allowed_remotes của agent-policy.json. Agent bị chặn tại đây.",
+            "Remote “{}” is not in allowed_remotes in agent-policy.json. The agent is blocked here.",
             name
         ));
     }
     if !is_absolute_local(path) {
-        return Err("Agent chỉ nhận đường dẫn tuyệt đối trên máy, ví dụ D:\\ThuMuc hoặc /home/user/thu-muc.".to_string());
+        return Err("Agents only accept absolute local paths, for example D:\\Folder or /home/user/folder.".to_string());
     }
     let key = path_compare_key(path);
     for root in &policy.allowed_roots {
@@ -2127,7 +2183,7 @@ fn authorize_path(policy: &AgentPolicy, path: &str) -> Result<(), String> {
         }
     }
     Err(format!(
-        "Đường dẫn “{}” nằm ngoài allowed_roots của agent-policy.json. Agent bị chặn tại đây.",
+        "Path “{}” is outside allowed_roots in agent-policy.json. The agent is blocked here.",
         path
     ))
 }
@@ -2156,7 +2212,7 @@ fn start_agent_job(shared: &Arc<Shared>, job: Json) -> Result<String, String> {
     {
         let mut q = shared.queue.lock().unwrap();
         if q.running {
-            return Err("Đang có hàng đợi chạy. Hãy chờ xong hoặc xem ats_job_status.".to_string());
+            return Err("A queue is already running. Wait for it or check ats_job_status.".to_string());
         }
         q.running = true;
         q.stop_requested = false;
@@ -2164,7 +2220,7 @@ fn start_agent_job(shared: &Arc<Shared>, job: Json) -> Result<String, String> {
             source: arg_str(&job, "source"),
             dest: arg_str(&job, "dest"),
             mode: arg_str(&job, "mode"),
-            status: "chờ".to_string(),
+            status: "queued".to_string(),
             log_path: String::new(),
             command: String::new(),
             exit_code: None,
@@ -2172,7 +2228,7 @@ fn start_agent_job(shared: &Arc<Shared>, job: Json) -> Result<String, String> {
     }
     let shared2 = shared.clone();
     std::thread::spawn(move || run_queue(shared2, vec![job]));
-    Ok("{\"ok\":true,\"started\":true,\"message\":\"Đã bắt đầu. Gọi ats_job_status để xem tiến độ và nhật ký.\"}".to_string())
+    Ok("{\"ok\":true,\"started\":true,\"message\":\"Started. Call ats_job_status for progress and the log.\"}".to_string())
 }
 fn agent_tool_inner(shared: &Arc<Shared>, tool: &str, args: &Json) -> Result<String, String> {
     let policy = load_policy(shared);
@@ -2274,7 +2330,7 @@ fn agent_tool_inner(shared: &Arc<Shared>, tool: &str, args: &Json) -> Result<Str
             if extract_drive_link(&source).map(|(k, _)| k) == Some("folder") {
                 let via = arg_str(args, "via_remote");
                 if via.is_empty() {
-                    return Err("Link thư mục Drive cần via_remote nằm trong allowed_remotes.".to_string());
+                    return Err("A Drive folder link needs via_remote to be in allowed_remotes.".to_string());
                 }
                 authorize_path(&policy, &format!("{}:", via))?;
             } else if extract_drive_link(&source).is_none() {
@@ -2282,14 +2338,14 @@ fn agent_tool_inner(shared: &Arc<Shared>, tool: &str, args: &Json) -> Result<Str
             }
             authorize_path(&policy, &dest)?;
             if !dry && !policy.allow_write {
-                return Err("Policy đang tắt allow_write. Agent chỉ chạy thử được; anh bật allow_write trong agent-policy.json nếu đồng ý cho ghi.".to_string());
+                return Err("Policy has allow_write off. Agents can only dry-run; enable allow_write in agent-policy.json to allow writes.".to_string());
             }
             if mode == "sync" && !dry {
                 if !policy.allow_sync {
-                    return Err("Policy đang tắt allow_sync. Sync gương thật bị chặn; chỉ chạy thử.".to_string());
+                    return Err("Policy has allow_sync off. Real mirror sync is blocked; dry runs only.".to_string());
                 }
                 if !args.get("confirm").map(|v| v.as_bool()).unwrap_or(false) {
-                    return Err("Sync gương thật cần confirm=true sau khi đã chạy thử và đọc nhật ký.".to_string());
+                    return Err("Real mirror sync needs confirm=true after a dry run and reading the log.".to_string());
                 }
             }
             let job = Json::Obj(vec![
@@ -2320,7 +2376,7 @@ fn agent_tool_inner(shared: &Arc<Shared>, tool: &str, args: &Json) -> Result<Str
             let path = arg_str(args, "path");
             authorize_path(&policy, &path)?;
             if !policy.allow_write {
-                return Err("Policy đang tắt allow_write nên agent không tạo thư mục được.".to_string());
+                return Err("Policy has allow_write off, so agents cannot create folders.".to_string());
             }
             run_capture(&shared.rclone, &["mkdir", &path])?;
             Ok(format!("{{\"ok\":true,\"created\":{}}}", js(&path)))
@@ -2331,7 +2387,7 @@ fn agent_tool_inner(shared: &Arc<Shared>, tool: &str, args: &Json) -> Result<Str
             authorize_path(&policy, &source)?;
             authorize_path(&policy, &dest)?;
             if !policy.allow_write {
-                return Err("Policy đang tắt allow_write nên agent không di chuyển file được.".to_string());
+                return Err("Policy has allow_write off, so agents cannot move files.".to_string());
             }
             let out = run_capture(&shared.rclone, &["moveto", &source, &dest, "-v"])?;
             Ok(format!(
@@ -2345,15 +2401,15 @@ fn agent_tool_inner(shared: &Arc<Shared>, tool: &str, args: &Json) -> Result<Str
             let path = arg_str(args, "path");
             authorize_path(&policy, &path)?;
             if !policy.allow_delete {
-                return Err("Policy đang tắt allow_delete. Agent không xóa được gì.".to_string());
+                return Err("Policy has allow_delete off. Agents cannot delete anything.".to_string());
             }
             if arg_str(args, "confirm") != path {
-                return Err("Xóa cần confirm đúng nguyên văn đường dẫn cần xóa.".to_string());
+                return Err("Delete needs confirm to match the exact path being deleted.".to_string());
             }
             if dest_is_root(&path)
                 || policy.allowed_roots.iter().any(|r| path_compare_key(r) == path_compare_key(&path))
             {
-                return Err("Đã chặn xóa gốc ổ, gốc remote hoặc chính thư mục gốc được cấp quyền.".to_string());
+                return Err("Deleting a drive root, a remote root, or an allowed root itself is blocked.".to_string());
             }
             let stat_text = run_capture(&shared.rclone, &["lsjson", &path, "--stat"])?;
             let is_dir = parse_json(stat_text.trim())
@@ -2368,7 +2424,7 @@ fn agent_tool_inner(shared: &Arc<Shared>, tool: &str, args: &Json) -> Result<Str
             Ok(format!("{{\"ok\":true,\"deleted\":{},\"is_dir\":{}}}", js(&path), is_dir))
         }
         _ => Err(format!(
-            "Công cụ không tồn tại: {}. Các công cụ: ats_status, ats_policy, ats_list_remotes, ats_list_files, ats_stat, ats_search, ats_size, ats_copy, ats_snapshot, ats_sync, ats_job_status, ats_mkdir, ats_move, ats_delete.",
+            "Unknown tool: {}. Available tools: ats_status, ats_policy, ats_list_remotes, ats_list_files, ats_stat, ats_search, ats_size, ats_copy, ats_snapshot, ats_sync, ats_job_status, ats_mkdir, ats_move, ats_delete.",
             tool
         )),
     }
@@ -2382,22 +2438,22 @@ fn agent_tool(shared: &Arc<Shared>, tool: &str, args: &Json) -> Result<String, S
     result
 }
 fn agent_tools_list_json() -> String {
-    let path_prop = "{\"type\":\"string\",\"description\":\"Duong dan may tuyet doi hoac remote:path, phai nam trong policy\"}";
+    let path_prop = "{\"type\":\"string\",\"description\":\"Absolute local path or remote:path; must be inside the policy\"}";
     let tools: Vec<String> = vec![
-        format!("{{\"name\":\"ats_status\",\"description\":\"Trang thai app, rclone, remote va policy agent\",\"inputSchema\":{{\"type\":\"object\",\"properties\":{{}}}}}}"),
-        format!("{{\"name\":\"ats_policy\",\"description\":\"Xem policy agent hien tai va duong dan file policy\",\"inputSchema\":{{\"type\":\"object\",\"properties\":{{}}}}}}"),
-        format!("{{\"name\":\"ats_list_remotes\",\"description\":\"Danh sach remote rclone da ket noi\",\"inputSchema\":{{\"type\":\"object\",\"properties\":{{}}}}}}"),
-        format!("{{\"name\":\"ats_list_files\",\"description\":\"Liet ke file/thu muc trong vung duoc cap quyen\",\"inputSchema\":{{\"type\":\"object\",\"required\":[\"path\"],\"properties\":{{\"path\":{},\"recursive\":{{\"type\":\"boolean\"}},\"max_entries\":{{\"type\":\"number\"}}}}}}}}", path_prop),
-        format!("{{\"name\":\"ats_stat\",\"description\":\"Thong tin mot file/thu muc\",\"inputSchema\":{{\"type\":\"object\",\"required\":[\"path\"],\"properties\":{{\"path\":{}}}}}}}", path_prop),
-        format!("{{\"name\":\"ats_search\",\"description\":\"Tim file theo chuoi trong ten/duong dan\",\"inputSchema\":{{\"type\":\"object\",\"required\":[\"path\",\"pattern\"],\"properties\":{{\"path\":{},\"pattern\":{{\"type\":\"string\"}},\"max_entries\":{{\"type\":\"number\"}}}}}}}}", path_prop),
-        format!("{{\"name\":\"ats_size\",\"description\":\"Tong dung luong va thu muc con lon nhat\",\"inputSchema\":{{\"type\":\"object\",\"required\":[\"path\"],\"properties\":{{\"path\":{}}}}}}}", path_prop),
-        "{\"name\":\"ats_copy\",\"description\":\"Copy khong xoa dich, chay nen, xem ats_job_status. dry_run=true de chay thu\",\"inputSchema\":{\"type\":\"object\",\"required\":[\"source\",\"dest\"],\"properties\":{\"source\":{\"type\":\"string\"},\"dest\":{\"type\":\"string\"},\"via_remote\":{\"type\":\"string\"},\"dry_run\":{\"type\":\"boolean\"},\"checksum\":{\"type\":\"boolean\"},\"exclude_secrets\":{\"type\":\"boolean\"},\"transfers\":{\"type\":\"number\"}}}}".to_string(),
-        "{\"name\":\"ats_snapshot\",\"description\":\"Backup snapshot vao dest/current, ban cu vao dest/versions/thoi-gian\",\"inputSchema\":{\"type\":\"object\",\"required\":[\"source\",\"dest\"],\"properties\":{\"source\":{\"type\":\"string\"},\"dest\":{\"type\":\"string\"},\"via_remote\":{\"type\":\"string\"},\"dry_run\":{\"type\":\"boolean\"},\"checksum\":{\"type\":\"boolean\"},\"exclude_secrets\":{\"type\":\"boolean\"},\"transfers\":{\"type\":\"number\"}}}}".to_string(),
-        "{\"name\":\"ats_sync\",\"description\":\"Sync guong xoa file thua o dich. Mac dinh chay thu; chay that can allow_sync va confirm=true\",\"inputSchema\":{\"type\":\"object\",\"required\":[\"source\",\"dest\"],\"properties\":{\"source\":{\"type\":\"string\"},\"dest\":{\"type\":\"string\"},\"via_remote\":{\"type\":\"string\"},\"dry_run\":{\"type\":\"boolean\"},\"confirm\":{\"type\":\"boolean\"},\"checksum\":{\"type\":\"boolean\"}}}}".to_string(),
-        "{\"name\":\"ats_job_status\",\"description\":\"Trang thai hang doi chuyen file va nhat ky\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}".to_string(),
-        format!("{{\"name\":\"ats_mkdir\",\"description\":\"Tao thu muc, can allow_write\",\"inputSchema\":{{\"type\":\"object\",\"required\":[\"path\"],\"properties\":{{\"path\":{}}}}}}}", path_prop),
-        "{\"name\":\"ats_move\",\"description\":\"Di chuyen/doi ten file hoac thu muc, can allow_write\",\"inputSchema\":{\"type\":\"object\",\"required\":[\"source\",\"dest\"],\"properties\":{\"source\":{\"type\":\"string\"},\"dest\":{\"type\":\"string\"}}}}".to_string(),
-        format!("{{\"name\":\"ats_delete\",\"description\":\"Xoa file/thu muc, can allow_delete va confirm dung nguyen van duong dan\",\"inputSchema\":{{\"type\":\"object\",\"required\":[\"path\",\"confirm\"],\"properties\":{{\"path\":{},\"confirm\":{{\"type\":\"string\"}}}}}}}}", path_prop),
+        format!("{{\"name\":\"ats_status\",\"description\":\"App, engine, remotes and agent policy status\",\"inputSchema\":{{\"type\":\"object\",\"properties\":{{}}}}}}"),
+        format!("{{\"name\":\"ats_policy\",\"description\":\"View the current agent policy and policy file path\",\"inputSchema\":{{\"type\":\"object\",\"properties\":{{}}}}}}"),
+        format!("{{\"name\":\"ats_list_remotes\",\"description\":\"List connected storage remotes\",\"inputSchema\":{{\"type\":\"object\",\"properties\":{{}}}}}}"),
+        format!("{{\"name\":\"ats_list_files\",\"description\":\"List files and folders inside the allowed area\",\"inputSchema\":{{\"type\":\"object\",\"required\":[\"path\"],\"properties\":{{\"path\":{},\"recursive\":{{\"type\":\"boolean\"}},\"max_entries\":{{\"type\":\"number\"}}}}}}}}", path_prop),
+        format!("{{\"name\":\"ats_stat\",\"description\":\"Details of one file or folder\",\"inputSchema\":{{\"type\":\"object\",\"required\":[\"path\"],\"properties\":{{\"path\":{}}}}}}}", path_prop),
+        format!("{{\"name\":\"ats_search\",\"description\":\"Search files by text in the name or path\",\"inputSchema\":{{\"type\":\"object\",\"required\":[\"path\",\"pattern\"],\"properties\":{{\"path\":{},\"pattern\":{{\"type\":\"string\"}},\"max_entries\":{{\"type\":\"number\"}}}}}}}}", path_prop),
+        format!("{{\"name\":\"ats_size\",\"description\":\"Total size and largest subfolders\",\"inputSchema\":{{\"type\":\"object\",\"required\":[\"path\"],\"properties\":{{\"path\":{}}}}}}}", path_prop),
+        "{\"name\":\"ats_copy\",\"description\":\"Copy without deleting the destination; runs in the background, see ats_job_status. dry_run=true for a dry run\",\"inputSchema\":{\"type\":\"object\",\"required\":[\"source\",\"dest\"],\"properties\":{\"source\":{\"type\":\"string\"},\"dest\":{\"type\":\"string\"},\"via_remote\":{\"type\":\"string\"},\"dry_run\":{\"type\":\"boolean\"},\"checksum\":{\"type\":\"boolean\"},\"exclude_secrets\":{\"type\":\"boolean\"},\"transfers\":{\"type\":\"number\"}}}}".to_string(),
+        "{\"name\":\"ats_snapshot\",\"description\":\"Snapshot backup into dest/current, older versions into dest/versions/timestamp\",\"inputSchema\":{\"type\":\"object\",\"required\":[\"source\",\"dest\"],\"properties\":{\"source\":{\"type\":\"string\"},\"dest\":{\"type\":\"string\"},\"via_remote\":{\"type\":\"string\"},\"dry_run\":{\"type\":\"boolean\"},\"checksum\":{\"type\":\"boolean\"},\"exclude_secrets\":{\"type\":\"boolean\"},\"transfers\":{\"type\":\"number\"}}}}".to_string(),
+        "{\"name\":\"ats_sync\",\"description\":\"Mirror sync deletes extra files at the destination. Dry run by default; a real run needs allow_sync and confirm=true\",\"inputSchema\":{\"type\":\"object\",\"required\":[\"source\",\"dest\"],\"properties\":{\"source\":{\"type\":\"string\"},\"dest\":{\"type\":\"string\"},\"via_remote\":{\"type\":\"string\"},\"dry_run\":{\"type\":\"boolean\"},\"confirm\":{\"type\":\"boolean\"},\"checksum\":{\"type\":\"boolean\"}}}}".to_string(),
+        "{\"name\":\"ats_job_status\",\"description\":\"Transfer queue status and log\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}".to_string(),
+        format!("{{\"name\":\"ats_mkdir\",\"description\":\"Create a folder; needs allow_write\",\"inputSchema\":{{\"type\":\"object\",\"required\":[\"path\"],\"properties\":{{\"path\":{}}}}}}}", path_prop),
+        "{\"name\":\"ats_move\",\"description\":\"Move or rename a file or folder; needs allow_write\",\"inputSchema\":{\"type\":\"object\",\"required\":[\"source\",\"dest\"],\"properties\":{\"source\":{\"type\":\"string\"},\"dest\":{\"type\":\"string\"}}}}".to_string(),
+        format!("{{\"name\":\"ats_delete\",\"description\":\"Delete a file or folder; needs allow_delete and confirm matching the exact path\",\"inputSchema\":{{\"type\":\"object\",\"required\":[\"path\",\"confirm\"],\"properties\":{{\"path\":{},\"confirm\":{{\"type\":\"string\"}}}}}}}}", path_prop),
     ];
     format!("[{}]", tools.join(","))
 }
@@ -2474,9 +2530,9 @@ fn agent_info_json(shared: &Shared) -> String {
     let policy = load_policy(shared);
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_else(|_| "Adam-Transfer-Studio.exe".to_string());
+        .unwrap_or_else(|_| "Adam-Drivika.exe".to_string());
     format!(
-        "{{\"ok\":true,\"policy_path\":{},\"token_path\":{},\"policy\":{},\"mcp_command\":{},\"http_endpoint\":\"POST /agent/tool voi header X-Agent-Token\",\"tools\":{}}}",
+        "{{\"ok\":true,\"policy_path\":{},\"token_path\":{},\"policy\":{},\"mcp_command\":{},\"http_endpoint\":\"POST /agent/tool with header X-Agent-Token\",\"tools\":{}}}",
         js(&shared.policy_path.to_string_lossy()),
         js(&shared.agent_token_path.to_string_lossy()),
         policy_json(&policy),
