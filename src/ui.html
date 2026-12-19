@@ -356,8 +356,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
   <div class="setup-sub">
     <button class="active" data-panel="setup-connect" onclick="showSetup('setup-connect',this)"><svg class="ic"><use href="#i-cloud"/></svg><span>Connect stores<small>Your cloud accounts</small></span></button>
     <button data-panel="setup-backup" onclick="showSetup('setup-backup',this)"><svg class="ic"><use href="#i-shield"/></svg><span>Backup<small>Scheduled safe copies</small></span></button>
-    <button data-panel="setup-size" onclick="showSetup('setup-size',this)"><svg class="ic"><use href="#i-drive"/></svg><span>Storage<small>Capacity of every store</small></span></button>
-    <button data-panel="setup-software" onclick="showSetup('setup-software',this)"><svg class="ic"><use href="#i-layers"/></svg><span>Software<small>Installed apps by size</small></span></button>
+    <button data-panel="setup-size" onclick="showSetup('setup-size',this)"><svg class="ic"><use href="#i-drive"/></svg><span>Storage<small>Connected stores only</small></span></button>
     <button data-panel="setup-agent" onclick="showSetup('setup-agent',this)"><svg class="ic"><use href="#i-bot"/></svg><span>Agent / MCP<small>Let agents help safely</small></span></button>
     <button data-panel="setup-docs" onclick="showSetup('setup-docs',this)"><svg class="ic"><use href="#i-doc"/></svg><span>Docs<small>Guides and copy prompts</small></span></button>
   </div>
@@ -475,34 +474,10 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 </div>
 <div id="setup-size" class="setup-panel hidden">
   <div class="card">
-    <h2><svg class="ic"><use href="#i-drive"/></svg>Storage<span class="info" tabindex="0" data-tip="Total, used and free space for every connected store, reported by each provider. Free space in one store cannot be used by another, and data replicated to two places uses space in both. Stores that do not report capacity, such as Telegram or Discord, are labelled instead of guessed. See Docs, Storage.">i</span></h2>
-    <div class="panel-sub">Capacity of every store — total, used and free space. <a href="#" onclick="gotoDocs('storage');return false">Read the Storage guide</a></div>
-    <div class="row" style="margin-top:8px"><button class="btn narrow" onclick="loadCapacity()">Refresh capacity</button></div>
+    <h2><svg class="ic"><use href="#i-drive"/></svg>Storage<span class="info" tabindex="0" data-tip="Connected online stores only: total, used and free space reported by each provider, with the masked account and role. Free space in one store cannot be used by another, and data replicated to two places uses space in both. Stores that do not report capacity, such as Telegram or Discord, are labelled instead of guessed. Local disks stay on This PC and in File Explorer for choosing sources and destinations; your operating system manages local disks and installed apps. See Docs, Storage.">i</span></h2>
+    <div class="panel-sub">Connected stores only — capacity, account and role. <a href="#" onclick="gotoDocs('storage');return false">Read the Storage guide</a></div>
+    <div class="row" style="margin-top:8px"><button class="btn narrow" onclick="loadCapacity()">Refresh</button></div>
     <div id="capacityBox" style="margin-top:12px"></div>
-  </div>
-  <div class="card">
-    <h2>Inspect folder<span class="info" tabindex="0" data-tip="Enter a folder on this computer, for example C:\Users, or a Drive path like drive-main:Video. Bigger tiles use more space. This view only inspects and opens folders; there is no one-click delete, to avoid data loss.">i</span></h2><div class="panel-sub">Find the heaviest subfolders inside one folder.</div>
-    <div class="row" style="margin-top:8px">
-      <input type="text" id="scanPath" placeholder="C:\Users  or  drive-main:Video">
-      <button class="btn narrow" onclick="scanSize()">Inspect</button>
-      <button class="btn ghost narrow" onclick="openPath(document.getElementById('scanPath').value)">Open folder</button>
-    </div>
-    <div id="scanMsg" class="msg"></div>
-    <div id="scanAbout" class="notice hidden"></div>
-    <div id="treemap" class="treemap"></div>
-    <div id="scanTable"></div>
-  </div>
-</div>
-<div id="setup-software" class="setup-panel hidden">
-  <div class="card">
-    <h2><svg class="ic"><use href="#i-layers"/></svg>Software<span class="info" tabindex="0" data-tip="Installed apps by size, read from the Windows Registry, to help you see what fills the disk. View only: this page never uninstalls anything. Sizes are what each installer declared and can differ from real disk use. Windows only.">i</span></h2>
-    <div class="panel-sub">Installed apps by size — view only, Windows only, nothing is uninstalled here.</div>
-    <div class="row" style="margin-top:8px">
-      <input type="text" id="softSearch" placeholder="Search software…" oninput="renderSoftware()">
-      <button class="btn narrow" onclick="loadSoftware()">Load list</button>
-    </div>
-    <div id="softMsg" class="msg"></div>
-    <div id="softTable"></div>
   </div>
 </div>
 <div id="setup-agent" class="setup-panel hidden">
@@ -563,7 +538,7 @@ Body: {"tool":"ats_list_files","arguments":{"path":"drive-main:Video"}}</pre>
 
 <script>
 const TOKEN="__TOKEN__";
-let queue=[];let remotes=[];let software=[];let wasRunning=false;let powerTimer=null;
+let queue=[];let remotes=[];let wasRunning=false;let powerTimer=null;
 const $=id=>document.getElementById(id);
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 // Safe JS string argument inside an inline onclick="..." attribute.
@@ -608,7 +583,7 @@ const DOCS=[
 {id:"virtual",t:"Virtual drive X: / Y:",b:"In File Explorer, Virtual drive, tick several stores and accounts to merge them into one drive X:, one folder per store, capacity adds up. Windows needs the free WinFsp driver once. Mount the backup separately as Y:, read-only: view and copy out only, writing and deleting are blocked for you and for agents. Restore by copying from Y: to X: or a local disk."},
 {id:"backup",t:"Backup + restore",b:"Snapshot keeps the latest copy in destination/current and older versions in destination/versions, so a mistaken delete at the source does not destroy the backup. Add a second replica on a different account or provider. Sensitive files are excluded automatically. Run Verify restore weekly: it compares source with backup and downloads one sample file."},
 {id:"spare",t:"Discord / Telegram spare vault",b:"Discord splits files into 19 MiB parts in your private channel with a manifest and SHA-256 checks; the webhook is a write key, never share it, and files are not encrypted in this version. Telegram stores files in a private channel of a spare account. Neither provider promises storage: second or third copy only, never your only copy."},
-{id:"storage",t:"Storage",b:"Storage shows total, used and free space for every connected store, reported by each provider. Free space in one store cannot be used by another. Stores that do not report capacity, such as Telegram or Discord, are labelled instead of guessed. Inspect folder finds the heaviest subfolders inside one folder; it only inspects and opens, never deletes."},
+{id:"storage",t:"Storage",b:"Storage manages connected online stores only: provider, masked account, role (main, backup, spare), total, used and free space reported by each provider, and connection status. Free space in one store cannot be used by another. Stores that do not report capacity, such as Telegram or Discord, are labelled instead of guessed. Local disks appear on This PC and in File Explorer only so you can pick sources and destinations. Adam Drivika focuses on data in your virtual drive and connected stores; your operating system manages local disks and installed apps, so there is no installed-software manager here."},
 {id:"agent",t:"Agent / MCP",b:"Agents connect over MCP (run the app with the mcp argument) or the local HTTP API. By default agents are locked out: agent-policy.json lists allowed folders and remotes, and write, delete and mirror sync are separate switches, all off by default. Copy the agent prompt above and paste it to your agent. Never expose the port and never share the token file."},
 {id:"safety",t:"Safety rules",b:"Main store and backup store on different accounts. Backup as snapshot, replicated to two independent places. Read-only vault Y:. Verify restore weekly. Never share webhooks, tokens or passwords. No provider here is unlimited, and Discord or Telegram must never hold your only copy."}];
 function docsMarkdown(){return "# Adam Drivika — Docs\n\n"+DOCS.map(d=>"## "+d.t+"\n\n"+d.b).join("\n\n")+"\n\n## Agent prompt\n\n"+AGENT_PROMPT+"\n"}
@@ -620,7 +595,7 @@ async function api(path,opts={}){opts.headers=Object.assign({"X-Adam-Token":TOKE
 function setMsg(id,text,ok){const e=$(id);e.textContent=text||"";e.className="msg "+(ok?"ok":"err")}
 function showTab(tab){document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===tab));["thispc","explorer","transfer","setup","about"].forEach(t=>$("tab-"+t).classList.toggle("hidden",t!==tab));if(tab==="thispc")loadThisPc();if(tab==="about"){const hb=document.querySelector(".home-banner");const ab=$("aboutBanner");if(hb&&ab&&!ab.src)ab.src=hb.src}}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
-function showSetup(panel,btn){document.querySelectorAll(".setup-panel").forEach(x=>x.classList.toggle("hidden",x.id!==panel));document.querySelectorAll(".setup-sub button").forEach(x=>x.classList.toggle("active",btn?x===btn:x.dataset.panel===panel))}
+function showSetup(panel,btn){document.querySelectorAll(".setup-panel").forEach(x=>x.classList.toggle("hidden",x.id!==panel));document.querySelectorAll(".setup-sub button").forEach(x=>x.classList.toggle("active",btn?x===btn:x.dataset.panel===panel));if(panel==="setup-size")loadCapacity()}
 function gotoSetup(panel){showTab("setup");showSetup(panel)}
 function modeText(){const m=$("mode").value;const box=$("modeNote");if(m==="copy"){box.className="notice green";box.innerHTML="<b>Safe copy:</b> adds and updates only, deletes nothing."}else if(m==="snapshot"){box.className="notice";box.innerHTML="<b>Snapshot:</b> latest in <code>current</code>, older versions kept."}else{box.className="notice red";box.innerHTML="<b>Mirror sync deletes</b> extra files at the destination. Dry-run first."}}
 $("mode").onchange=modeText;modeText();
@@ -792,7 +767,7 @@ function safetyStatus(){
   const sameAccount=(!!vaultRemote&&!!main&&vaultRemote===main&&list.length<2)||sameEmail;
   return {mainDone:list.length>=1,backupDone,backupUnverified,sameEmail,vaultDone:!!vaultInfo.mounted,sameAccount,main,backup,vaultRemote};
 }
-function gotoTab(tab){const setupMap={connect:"setup-connect",backup:"setup-backup",size:"setup-size",software:"setup-software",agent:"setup-agent",docs:"setup-docs"};
+function gotoTab(tab){const setupMap={connect:"setup-connect",backup:"setup-backup",size:"setup-size",agent:"setup-agent",docs:"setup-docs"};
 if(setupMap[tab]){gotoSetup(setupMap[tab]);return}showTab(tab)}function gotoDocs(id){gotoSetup("setup-docs");const el=$("doc-"+id);if(el)el.scrollIntoView({block:"start"})}
 function dismissSafetyBanner(){safetyDismissed=true;$("safetyBanner").classList.add("hidden")}
 function renderSafety(){
@@ -894,25 +869,20 @@ function openDriveCard(path){
   exploreGo(path);
 }
 async function loadCapacity(){try{const r=await api("/api/capacity");
-const bar=(u,t)=>t>0?'<div style="height:10px;background:#eee3cb;border-radius:99px;overflow:hidden"><div style="height:100%;width:'+Math.min(100,u/t*100)+'%;background:var(--amber)"></div></div>':"";
-let h='<div class="notice green">Measured stores total: <b>'+fmtSize(r.total)+'</b> · used <b>'+fmtSize(r.used)+'</b> · free <b>'+fmtSize(r.free)+'</b></div>'+bar(r.used,r.total);
-h+=(r.stores||[]).map(s=>'<div style="padding:12px 0;border-bottom:1px solid var(--line)"><b>'+esc(s.name)+'</b><div class="hint">'+(s.total>0?("Used "+fmtSize(s.used)+" / "+fmtSize(s.total)+" · free "+fmtSize(s.free)+(s.trashed>0?" · trash "+fmtSize(s.trashed):"")):"Capacity not reported by provider, e.g. a Telegram store")+'</div>'+bar(s.used,s.total)+'</div>').join("");
-if(!(r.stores||[]).length)h+='<div class="hint" style="padding:10px 0">No store yet. Connect one in Setup first.</div>';
+const bar=(u,t)=>t>0?'<div style="height:10px;background:#eee3cb;border-radius:99px;overflow:hidden;margin-top:6px"><div style="height:100%;width:'+Math.min(100,u/t*100)+'%;background:'+(u/t>0.9?"#b42318":"var(--amber)")+'"></div></div>':"";
+const roleName={main:"Main",backup:"Backup",spare:"Spare",virtual:"Virtual drive",unknown:"Store"};
+let h='<div class="notice green">Connected stores measured: <b>'+fmtSize(r.total)+'</b> total \u00b7 used <b>'+fmtSize(r.used)+'</b> \u00b7 free <b>'+fmtSize(r.free)+'</b></div>'+bar(r.used,r.total);
+h+=(r.stores||[]).map(s=>{
+  const isVault=s.provider==="Backup vault";
+  const openPath=isVault?(s.vault_target||s.vault_source||""):(s.provider==="Discord"?"":s.name+":");
+  const meta=[esc(s.provider),s.masked_email?esc(s.masked_email):"",roleName[s.role]||esc(s.role||""),esc(s.status||"")].filter(Boolean).join(" \u00b7 ");
+  const cap=s.total>0?("Used "+fmtSize(s.used)+" / "+fmtSize(s.total)+" \u00b7 free "+fmtSize(s.free)+(s.trashed>0?" \u00b7 trash "+fmtSize(s.trashed):"")):"Capacity not reported by provider";
+  const btn=openPath?'<button class="btn ghost narrow" onclick="openDriveCard('+arg(openPath)+')">Open in File Explorer</button>':"";
+  return '<div style="padding:12px 0;border-bottom:1px solid var(--line)"><div class="row" style="align-items:center"><b style="flex:1">'+esc(s.name)+'</b>'+btn+'</div><div class="hint">'+meta+'</div><div class="hint">'+cap+'</div>'+bar(s.used,s.total)+'</div>';
+}).join("");
+if(!(r.stores||[]).length)h+='<div class="hint" style="padding:10px 0">No connected store yet. Connect one in Setup, Connect stores.</div>';
 $("capacityBox").innerHTML=h}catch(e){$("capacityBox").innerHTML='<div class="hint">'+esc(e.message)+'</div>'}}
-async function scanSize(){const path=$("scanPath").value.trim();if(!path){setMsg("scanMsg","Enter a path first.");return}
-setMsg("scanMsg","Inspecting; large folders can take a few minutes…",true);$("treemap").innerHTML="";$("scanTable").innerHTML="";
-try{const r=await api("/api/scan",{method:"POST",body:JSON.stringify({path})});
-setMsg("scanMsg","Total: "+fmt(r.total_bytes)+" · "+Number(r.total_files).toLocaleString("en-US")+" files",true);
-if(r.about){$("scanAbout").classList.remove("hidden");$("scanAbout").innerText=r.about}else $("scanAbout").classList.add("hidden");
-const colors=["#1d4e89","#d89b2b","#137a4a","#7c4dbd","#b42318","#0e7490","#a16207","#475569"];
-const max=Math.max(1,...r.items.map(i=>i.bytes));
-$("treemap").innerHTML=r.items.filter(i=>i.bytes>0).slice(0,24).map((i,idx)=>{const share=r.total_bytes?i.bytes/r.total_bytes:0;const w=Math.max(13,Math.min(100,share*100));return `<div class="tile" style="background:${colors[idx%colors.length]};flex:1 1 calc(${w}% - 4px)">${esc(i.name)}<span>${fmt(i.bytes)} · ${(share*100).toFixed(1)}%</span></div>`}).join("");
-$("scanTable").innerHTML="<table><tr><th>Name</th><th>Size</th><th></th><th>Files</th><th>Path</th><th></th></tr>"+r.items.map(i=>`<tr><td><b>${esc(i.name)}</b></td><td>${fmt(i.bytes)}</td><td><div class="bar"><i style="width:${Math.max(1,i.bytes/max*100)}%"></i></div></td><td>${Number(i.files).toLocaleString("en-US")}</td><td class="small">${esc(i.path)}</td><td><button class="btn ghost" onclick="openPath(${arg(i.path)})">Open</button></td></tr>`).join("")+"</table>";
-}catch(e){setMsg("scanMsg",e.message)}}
 async function openPath(path){try{await api("/api/open",{method:"POST",body:JSON.stringify({path})})}catch(e){alert(e.message)}}
-async function loadSoftware(){setMsg("softMsg","Reading the Registry…",true);try{const r=await api("/api/software");software=r.items||[];setMsg("softMsg",(r.note||"")+(r.total_bytes?" Declared total: "+fmt(r.total_bytes)+", "+software.length+" programs.":""),true);renderSoftware()}catch(e){setMsg("softMsg",e.message)}}
-function renderSoftware(){const q=($("softSearch").value||"").toLowerCase();const rows=software.filter(i=>!q||i.name.toLowerCase().includes(q)||(i.publisher||"").toLowerCase().includes(q));
-$("softTable").innerHTML=rows.length?"<table><tr><th>Software</th><th>Publisher</th><th>Size</th><th>Installed</th></tr>"+rows.map(i=>`<tr><td><b>${esc(i.name)}</b></td><td>${esc(i.publisher)}</td><td>${i.bytes?fmt(i.bytes):"—"}</td><td>${esc(i.date)}</td></tr>`).join("")+"</table>":'<p class="hint">No data yet. Click Load list.</p>'}
 async function loadAgentInfo(){try{const r=await api("/api/agent-info");const p=r.policy;
 $("agentInfo").innerHTML="<b>Current policy:</b> allowed folders: "+(p.allowed_roots.length?esc(p.allowed_roots.join(", ")):"<b>none yet, agents are locked out</b>")+"<br>Allowed remotes: "+(p.allowed_remotes.length?esc(p.allowed_remotes.join(", ")):"none")+"<br>Write: <b>"+(p.allow_write?"on":"off")+"</b> · Delete: <b>"+(p.allow_delete?"on":"off")+"</b> · Mirror sync: <b>"+(p.allow_sync?"on":"off")+"</b><br>Policy file: <code>"+esc(r.policy_path)+"</code><br>File token: <code>"+esc(r.token_path)+"</code>";
 const exe=r.mcp_command.replace(/^"|" mcp$/g,"");

@@ -2,7 +2,6 @@
 // Rust, local web interface on 127.0.0.1, transfer engine bundled alongside.
 // The app never reads Google passwords or tokens: OAuth stays in the engine
 // configuration on the user's own machine.
-use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -11,7 +10,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.13.0";
+const VERSION: &str = "0.14.0";
 const DEFAULT_PORT: u16 = 18766;
 
 // ---------- JSON toi thieu ----------
@@ -747,101 +746,6 @@ fn scan_remote(shared: &Shared, path: &str) -> Result<String, String> {
     Ok(items_json(total, count, &items, about.trim()))
 }
 
-// ---------- Phan mem da cai (Windows registry) ----------
-#[derive(Clone, Debug, PartialEq)]
-struct SoftItem {
-    name: String,
-    publisher: String,
-    bytes: u64,
-    date: String,
-}
-fn parse_reg_uninstall(text: &str) -> Vec<SoftItem> {
-    let mut items = Vec::new();
-    let mut name = String::new();
-    let mut publisher = String::new();
-    let mut bytes: u64 = 0;
-    let mut date = String::new();
-    let flush = |name: &mut String, publisher: &mut String, bytes: &mut u64, date: &mut String, items: &mut Vec<SoftItem>| {
-        if !name.trim().is_empty() {
-            items.push(SoftItem {
-                name: name.trim().to_string(),
-                publisher: publisher.trim().to_string(),
-                bytes: *bytes,
-                date: date.trim().to_string(),
-            });
-        }
-        name.clear();
-        publisher.clear();
-        *bytes = 0;
-        date.clear();
-    };
-    for line in text.lines() {
-        let t = line.trim();
-        if t.starts_with("HKEY_") {
-            flush(&mut name, &mut publisher, &mut bytes, &mut date, &mut items);
-            continue;
-        }
-        // Dong Registry: "DisplayName    REG_SZ    Gia tri co khoang trang".
-        let key = t.split_whitespace().next().unwrap_or("");
-        let rest = t[key.len()..].trim_start();
-        let typ = rest.split_whitespace().next().unwrap_or("");
-        let value = rest[typ.len()..].trim();
-        match key {
-            "DisplayName" => name = value.to_string(),
-            "Publisher" => publisher = value.to_string(),
-            "InstallDate" => date = value.to_string(),
-            "EstimatedSize" => {
-                let kb = if let Some(hex) = value.strip_prefix("0x") {
-                    u64::from_str_radix(hex.trim(), 16).unwrap_or(0)
-                } else {
-                    value.parse::<u64>().unwrap_or(0)
-                };
-                bytes = kb * 1024;
-            }
-            _ => {}
-        }
-    }
-    flush(&mut name, &mut publisher, &mut bytes, &mut date, &mut items);
-    items
-}
-fn list_software() -> String {
-    if !cfg!(windows) {
-        return "{\"ok\":true,\"note\":\"The Software tab reads the Registry on Windows only.\",\"items\":[]}".to_string();
-    }
-    let mut all: Vec<SoftItem> = Vec::new();
-    for key in [
-        "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
-        "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
-        "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
-    ] {
-        if let Ok(out) = Command::new("reg").args(["query", key, "/s"]).output() {
-            let text = String::from_utf8_lossy(&out.stdout);
-            all.extend(parse_reg_uninstall(&text));
-        }
-    }
-    let mut seen: HashSet<String> = HashSet::new();
-    all.retain(|i| seen.insert(format!("{}|{}", i.name.to_lowercase(), i.bytes)));
-    all.sort_by(|a, b| b.bytes.cmp(&a.bytes));
-    let total: u64 = all.iter().map(|i| i.bytes).sum();
-    let arr: Vec<String> = all
-        .iter()
-        .map(|i| {
-            format!(
-                "{{\"name\":{},\"publisher\":{},\"bytes\":{},\"date\":{}}}",
-                js(&i.name),
-                js(&i.publisher),
-                i.bytes,
-                js(&i.date)
-            )
-        })
-        .collect();
-    format!(
-        "{{\"ok\":true,\"note\":\"Sizes are the EstimatedSize declared by each installer and can differ from reality.\",\"total_bytes\":{},\"items\":[{}]}}",
-        total,
-        arr.join(",")
-    )
-}
-
 // ---------- API ----------
 fn status_json(shared: &Shared) -> String {
     let version = run_capture(&shared.rclone, &["version"])
@@ -1151,22 +1055,80 @@ fn local_capacity_rows() -> Vec<String> {
     }
     rows
 }
+fn provider_label(kind: &str, name: &str) -> String {
+    match kind {
+        "drive" => "Google Drive".to_string(),
+        "onedrive" => "OneDrive".to_string(),
+        "dropbox" => "Dropbox".to_string(),
+        "box" => "Box".to_string(),
+        "telegram" => "Telegram".to_string(),
+        "combine" => "Virtual drive".to_string(),
+        "" if name == "adam-virtual" => "Virtual drive".to_string(),
+        "" => "Connected store".to_string(),
+        other => other.to_string(),
+    }
+}
+fn remote_types(rclone: &Path) -> std::collections::HashMap<String, String> {
+    // listremotes --long prints "name: type" per line.
+    let mut map = std::collections::HashMap::new();
+    if let Ok(t) = run_capture(rclone, &["listremotes", "--long"]) {
+        for line in t.lines() {
+            if let Some((name, kind)) = line.split_once(':') {
+                map.insert(name.trim().to_string(), kind.trim().to_string());
+            }
+        }
+    }
+    map
+}
 fn capacity_json(shared: &Arc<Shared>) -> Result<String, String> {
-    // Tong quan dung luong tung kho: hoi chinh nha cung cap qua about --json.
-    // Kho khong bao tong (vd Telegram) ghi unknown, khong cong vao tong.
+    // Storage manages connected online stores only: capacity reported by each
+    // provider, masked account, role and connection status. Local disks stay
+    // on This PC / File Explorer for choosing sources and destinations; the
+    // operating system manages local disks and installed apps.
+    let remotes = list_remotes(&shared.rclone);
+    let types = remote_types(&shared.rclone);
+    let declared = load_accounts(shared);
     let mut rows = Vec::new();
     let (mut total, mut used, mut free) = (0f64, 0f64, 0f64);
-    for r in list_remotes(&shared.rclone) {
+    for r in &remotes {
         let out = run_capture(&shared.rclone, &["about", &format!("{}:", r), "--json"]).unwrap_or_default();
         let j = parse_json(&out);
         let get = |k: &str| j.get(k).map(|v| v.as_f64()).unwrap_or(-1.0);
         let (t, u, f) = (get("total"), get("used"), get("free"));
-        if t > 0.0 { total += t; }
-        if u > 0.0 { used += u; }
-        if f > 0.0 { free += f; }
+        // The combined virtual drive re-counts its member stores; never add
+        // it into the measured total.
+        if r != "adam-virtual" {
+            if t > 0.0 { total += t; }
+            if u > 0.0 { used += u; }
+            if f > 0.0 { free += f; }
+        }
+        let masked = declared.iter().find(|a| a.name.eq_ignore_ascii_case(r))
+            .map(|a| a.masked_email.clone()).unwrap_or_default();
+        let kind = types.get(r).map(|x| x.as_str()).unwrap_or("");
+        let role = if r == "adam-virtual" { "virtual".to_string() }
+            else if kind == "telegram" { "spare".to_string() }
+            else { account_role(shared, r, &remotes) };
         rows.push(format!(
-            "{{\"name\":{},\"total\":{},\"used\":{},\"free\":{},\"trashed\":{}}}",
-            js(&r), t, u, f, get("trashed")
+            "{{\"name\":{},\"provider\":{},\"masked_email\":{},\"role\":{},\"status\":{},\"total\":{},\"used\":{},\"free\":{},\"trashed\":{}}}",
+            js(r), js(&provider_label(kind, r)),
+            js(&masked), js(&role),
+            js(if t > 0.0 { "connected" } else { "capacity not reported" }),
+            t, u, f, get("trashed")
+        ));
+    }
+    for d in load_discord_stores(shared) {
+        rows.push(format!(
+            "{{\"name\":{},\"provider\":\"Discord\",\"masked_email\":\"\",\"role\":\"spare\",\"status\":\"capacity not reported\",\"total\":-1,\"used\":-1,\"free\":-1,\"trashed\":-1}}",
+            js(&d.name)
+        ));
+    }
+    let (vault_source, vault_target) = vault_config(shared);
+    if !vault_source.is_empty() {
+        rows.push(format!(
+            "{{\"name\":{},\"provider\":\"Backup vault\",\"masked_email\":\"\",\"role\":\"backup\",\"status\":{},\"total\":-1,\"used\":-1,\"free\":-1,\"trashed\":-1,\"vault_source\":{},\"vault_target\":{}}}",
+            js(if vault_target.is_empty() { "Backup vault" } else { &vault_target }),
+            js(if vault_is_mounted(shared) { "mounted read-only" } else { "not mounted" }),
+            js(&vault_source), js(&vault_target)
         ));
     }
     Ok(format!(
@@ -1831,7 +1793,6 @@ fn handle_api(shared: &Arc<Shared>, method: &str, path: &str, query: &str, body_
         ("GET", "/api/status") => Ok(status_json(shared)),
         ("GET", "/api/capacity") => capacity_json(shared),
         ("GET", "/api/jobs") => Ok(jobs_json(shared)),
-        ("GET", "/api/software") => Ok(list_software()),
         ("GET", "/api/agent-info") => Ok(agent_info_json(shared)),
         ("GET", "/api/explore/sources") => Ok(explore_sources_json(shared)),
         ("POST", "/api/explore/list") => {
@@ -3619,15 +3580,6 @@ mod tests {
         let args = build_job_args(&job2).unwrap();
         assert_eq!(args[1], "drive-doc:");
         assert!(args.iter().any(|a| a == "--drive-root-folder-id=1E_d9751Ldl15at1GbtuxDpVN0xZF8R-k"));
-    }
-    #[test]
-    fn doc_registry_windows() {
-        let text = "HKEY_LOCAL_MACHINE\\SOFTWARE\\...\\Uninstall\\App1\n    DisplayName    REG_SZ    Adobe Premiere Pro\n    Publisher    REG_SZ    Adobe Inc.\n    EstimatedSize    REG_DWORD    0x100000\n    InstallDate    REG_SZ    20261201\n\nHKEY_LOCAL_MACHINE\\SOFTWARE\\...\\Uninstall\\App2\n    DisplayName    REG_SZ    Ung dung nho\n    EstimatedSize    REG_DWORD    0x400\n";
-        let items = parse_reg_uninstall(text);
-        assert_eq!(items.len(), 2);
-        assert_eq!(items[0].name, "Adobe Premiere Pro");
-        assert_eq!(items[0].bytes, 0x100000 * 1024);
-        assert_eq!(items[1].bytes, 0x400 * 1024);
     }
     #[test]
     fn agent_policy_chan_ngoai_vung() {
