@@ -11,7 +11,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.9.0";
+const VERSION: &str = "0.10.0";
 const DEFAULT_PORT: u16 = 18766;
 
 // ---------- JSON toi thieu ----------
@@ -329,6 +329,8 @@ struct Shared {
     vault_child: Mutex<Option<Child>>,
     vault_path: PathBuf,
     accounts_path: PathBuf,
+    discord_stores_path: PathBuf,
+    discord_manifest_path: PathBuf,
     backup_path: PathBuf,
     agent_token: String,
 }
@@ -1109,23 +1111,21 @@ fn capacity_json(shared: &Arc<Shared>) -> Result<String, String> {
 // form and a SHA-256 hash are stored in accounts.json, never the full email,
 // so the app can warn when the main store and the backup store are the same
 // account without keeping personal data it does not need.
-fn sha256_hex(data: &[u8]) -> String {
-    const K: [u32; 64] = [
-        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
-        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
-        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
-        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
-        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
-        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
-    let mut h: [u32; 8] = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
-    let bitlen = (data.len() as u64) * 8;
-    let mut msg = data.to_vec();
-    msg.push(0x80);
-    while msg.len() % 64 != 56 { msg.push(0); }
-    msg.extend_from_slice(&bitlen.to_be_bytes());
-    for chunk in msg.chunks(64) {
+struct Sha256 { h: [u32; 8], buf: Vec<u8>, len: u64 }
+impl Sha256 {
+    fn new() -> Self {
+        Sha256 { h: [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19], buf: Vec::new(), len: 0 }
+    }
+    fn compress(h: &mut [u32; 8], chunk: &[u8]) {
+        const K: [u32; 64] = [
+            0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+            0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+            0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+            0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+            0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+            0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+            0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+            0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([chunk[i*4], chunk[i*4+1], chunk[i*4+2], chunk[i*4+3]]);
@@ -1152,7 +1152,50 @@ fn sha256_hex(data: &[u8]) -> String {
         h[4]=h[4].wrapping_add(e); h[5]=h[5].wrapping_add(f);
         h[6]=h[6].wrapping_add(g); h[7]=h[7].wrapping_add(hh);
     }
-    h.iter().map(|x| format!("{:08x}", x)).collect()
+    fn update(&mut self, mut data: &[u8]) {
+        self.len = self.len.wrapping_add(data.len() as u64);
+        if !self.buf.is_empty() {
+            let take = (64 - self.buf.len()).min(data.len());
+            self.buf.extend_from_slice(&data[..take]);
+            data = &data[take..];
+            if self.buf.len() == 64 {
+                let block = std::mem::take(&mut self.buf);
+                Self::compress(&mut self.h, &block);
+            }
+        }
+        while data.len() >= 64 {
+            Self::compress(&mut self.h, &data[..64]);
+            data = &data[64..];
+        }
+        self.buf.extend_from_slice(data);
+    }
+    fn finalize_hex(mut self) -> String {
+        let bitlen = self.len.wrapping_mul(8);
+        self.update(&[0x80]);
+        while self.buf.len() != 56 { self.update(&[0]); }
+        // Append length without counting it in self.len bookkeeping again:
+        let len_bytes = bitlen.to_be_bytes();
+        self.buf.extend_from_slice(&len_bytes);
+        let block = std::mem::take(&mut self.buf);
+        Self::compress(&mut self.h, &block);
+        self.h.iter().map(|x| format!("{:08x}", x)).collect()
+    }
+}
+fn sha256_hex(data: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.update(data);
+    h.finalize_hex()
+}
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let mut f = File::open(path).map_err(|e| format!("Could not open {}: {}", path.display(), e))?;
+    let mut h = Sha256::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 { break; }
+        h.update(&buf[..n]);
+    }
+    Ok(h.finalize_hex())
 }
 fn normalize_email(email: &str) -> String { email.trim().to_lowercase() }
 fn valid_email(email: &str) -> bool {
@@ -1296,7 +1339,423 @@ fn save_account_email(shared: &Shared, body: &Json) -> Result<String, String> {
     Ok(accounts_json(shared))
 }
 
-fn handle_api(shared: &Arc<Shared>, method: &str, path: &str, body_text: &str) -> (u16, String) {
+// ---------- Discord spare vault (webhook chunks) ----------
+// A private Discord channel becomes a spare copy location: the file is split
+// into 19 MiB parts, each part is one webhook message attachment, and a JSON
+// manifest (also posted to the channel) records message ids and SHA-256
+// hashes so the file can be rebuilt and verified. Discord makes no storage
+// commitment, so this is a second or third copy only, never the only copy.
+// The webhook URL is a write key to the channel: it is stored only in
+// discord-stores.json on this machine, never logged, and API responses only
+// ever show it masked. Files are NOT encrypted in this version.
+const DISCORD_CHUNK_SIZE: u64 = 19 * 1024 * 1024;
+
+fn parse_discord_webhook(url: &str) -> Option<(String, String)> {
+    let u = url.trim().trim_end_matches('/');
+    let rest = u.strip_prefix("https://discord.com/api/webhooks/")
+        .or_else(|| u.strip_prefix("https://discordapp.com/api/webhooks/"))
+        .or_else(|| u.strip_prefix("https://canary.discord.com/api/webhooks/"))
+        .or_else(|| u.strip_prefix("https://ptb.discord.com/api/webhooks/"))?;
+    let (id, token) = rest.split_once('/')?;
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) { return None; }
+    if token.len() < 20 || !token.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') {
+        return None;
+    }
+    Some((id.to_string(), token.to_string()))
+}
+fn mask_discord_webhook(url: &str) -> String {
+    match parse_discord_webhook(url) {
+        Some((id, _)) => format!("{}/***", id),
+        None => "***".to_string(),
+    }
+}
+fn scrub_discord_secret(text: &str, webhook: &str) -> String {
+    let mut out = text.replace(webhook, &mask_discord_webhook(webhook));
+    if let Some((_, token)) = parse_discord_webhook(webhook) {
+        out = out.replace(&token, "***");
+    }
+    out
+}
+#[derive(Clone)]
+struct DiscordStore { name: String, webhook: String, created_at: String }
+fn load_discord_stores(shared: &Shared) -> Vec<DiscordStore> {
+    let text = fs::read_to_string(&shared.discord_stores_path).unwrap_or_default();
+    if text.trim().is_empty() { return Vec::new(); }
+    parse_json(&text).get("stores").map(|v| v.as_arr()).unwrap_or_default().iter().map(|a| DiscordStore {
+        name: a.get("name").map(|v| v.as_str().to_string()).unwrap_or_default(),
+        webhook: a.get("webhook").map(|v| v.as_str().to_string()).unwrap_or_default(),
+        created_at: a.get("created_at").map(|v| v.as_str().to_string()).unwrap_or_default(),
+    }).filter(|a| !a.name.is_empty() && parse_discord_webhook(&a.webhook).is_some()).collect()
+}
+fn save_discord_stores(shared: &Shared, stores: &[DiscordStore]) -> Result<(), String> {
+    let rows: Vec<String> = stores.iter().map(|a| format!(
+        "{{\"name\":{},\"webhook\":{},\"created_at\":{}}}",
+        js(&a.name), js(&a.webhook), js(&a.created_at)
+    )).collect();
+    fs::write(&shared.discord_stores_path, format!("{{\"stores\":[{}]}}", rows.join(",")))
+        .map_err(|e| format!("Could not save the Discord store list: {}", e))
+}
+fn discord_store_json(a: &DiscordStore) -> String {
+    format!("{{\"name\":{},\"webhook_masked\":{},\"created_at\":{}}}",
+        js(&a.name), js(&mask_discord_webhook(&a.webhook)), js(&a.created_at))
+}
+fn discord_stores_json(shared: &Shared) -> String {
+    let rows: Vec<String> = load_discord_stores(shared).iter().map(discord_store_json).collect();
+    format!("{{\"ok\":true,\"stores\":[{}]}}", rows.join(","))
+}
+fn connect_discord(shared: &Shared, body: &Json) -> Result<String, String> {
+    let name = body.get("name").map(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let webhook = body.get("webhook").map(|v| v.as_str()).unwrap_or("").trim().trim_end_matches('/').to_string();
+    if name.is_empty() || name.len() > 40
+        || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("Discord store names may only contain plain letters, digits, hyphens or underscores. Example: discord-spare.".to_string());
+    }
+    if parse_discord_webhook(&webhook).is_none() {
+        return Err("That webhook URL does not look right. It should look like https://discord.com/api/webhooks/<id>/<token>, from your own private channel: Server Settings, Integrations, Webhooks.".to_string());
+    }
+    let mut stores = load_discord_stores(shared);
+    if stores.iter().any(|a| a.name.eq_ignore_ascii_case(&name)) {
+        return Err(format!("A Discord store named “{}” already exists. Choose another name.", name));
+    }
+    let store = DiscordStore { name: name.clone(), webhook, created_at: now_stamp_vn() };
+    let shown = discord_store_json(&store);
+    stores.push(store);
+    save_discord_stores(shared, &stores)?;
+    Ok(format!(
+        "{{\"ok\":true,\"store\":{},\"message\":{}}}",
+        shown,
+        js(&format!("Discord spare store “{}” saved. The webhook stays on this machine and is only ever shown masked.", name))
+    ))
+}
+fn find_discord_store(shared: &Shared, name: &str) -> Result<DiscordStore, String> {
+    load_discord_stores(shared).into_iter()
+        .find(|a| a.name.eq_ignore_ascii_case(name.trim()))
+        .ok_or_else(|| format!("No Discord store named “{}”. Connect it first in the Discord card.", name.trim()))
+}
+
+fn discord_part_name(file_name: &str, index: usize) -> String {
+    format!("{}.part{:03}", file_name, index)
+}
+fn discord_chunk_ranges(size: u64, chunk_size: u64) -> Vec<(u64, u64)> {
+    let chunk = chunk_size.max(1);
+    if size == 0 { return vec![(0, 0)]; }
+    let mut out = Vec::new();
+    let mut offset = 0u64;
+    while offset < size {
+        let len = chunk.min(size - offset);
+        out.push((offset, len));
+        offset += len;
+    }
+    out
+}
+fn split_file_to_parts(path: &Path, dir: &Path, chunk_size: u64) -> Result<Vec<PathBuf>, String> {
+    let mut src = File::open(path).map_err(|e| format!("Could not open {}: {}", path.display(), e))?;
+    let size = src.metadata().map_err(|e| e.to_string())?.len();
+    let file_name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".to_string());
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let mut parts = Vec::new();
+    for (i, (_, len)) in discord_chunk_ranges(size, chunk_size).iter().enumerate() {
+        let part_path = dir.join(discord_part_name(&file_name, i + 1));
+        let mut out = File::create(&part_path).map_err(|e| e.to_string())?;
+        let mut remaining = *len;
+        let mut buf = [0u8; 65536];
+        while remaining > 0 {
+            let want = (remaining as usize).min(buf.len());
+            let n = src.read(&mut buf[..want]).map_err(|e| e.to_string())?;
+            if n == 0 { return Err(format!("The file changed while it was being split (part {}). Try again.", i + 1)); }
+            out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+            remaining -= n as u64;
+        }
+        parts.push(part_path);
+    }
+    Ok(parts)
+}
+fn join_parts_to_file(parts: &[PathBuf], dest: &Path) -> Result<String, String> {
+    let mut out = File::create(dest).map_err(|e| format!("Could not create {}: {}", dest.display(), e))?;
+    let mut h = Sha256::new();
+    let mut buf = [0u8; 65536];
+    for part in parts {
+        let mut f = File::open(part).map_err(|e| format!("Could not open part {}: {}", part.display(), e))?;
+        loop {
+            let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 { break; }
+            h.update(&buf[..n]);
+            out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        }
+    }
+    out.flush().map_err(|e| e.to_string())?;
+    Ok(h.finalize_hex())
+}
+
+#[derive(Clone)]
+struct DiscordPart { index: usize, message_id: String, attachment_id: String, size: u64, sha256: String }
+#[derive(Clone)]
+struct DiscordFile {
+    store: String, name: String, size: u64, sha256: String,
+    uploaded_at: String, manifest_message_id: String, parts: Vec<DiscordPart>,
+}
+fn discord_file_json(f: &DiscordFile) -> String {
+    let parts: Vec<String> = f.parts.iter().map(|p| format!(
+        "{{\"index\":{},\"message_id\":{},\"attachment_id\":{},\"size\":{},\"sha256\":{}}}",
+        p.index, js(&p.message_id), js(&p.attachment_id), p.size, js(&p.sha256)
+    )).collect();
+    format!(
+        "{{\"store\":{},\"name\":{},\"size\":{},\"sha256\":{},\"uploaded_at\":{},\"manifest_message_id\":{},\"parts\":[{}]}}",
+        js(&f.store), js(&f.name), f.size, js(&f.sha256), js(&f.uploaded_at),
+        js(&f.manifest_message_id), parts.join(",")
+    )
+}
+fn load_discord_manifest(shared: &Shared) -> Vec<DiscordFile> {
+    let text = fs::read_to_string(&shared.discord_manifest_path).unwrap_or_default();
+    if text.trim().is_empty() { return Vec::new(); }
+    parse_json(&text).get("files").map(|v| v.as_arr()).unwrap_or_default().iter().map(|a| DiscordFile {
+        store: a.get("store").map(|v| v.as_str().to_string()).unwrap_or_default(),
+        name: a.get("name").map(|v| v.as_str().to_string()).unwrap_or_default(),
+        size: a.get("size").map(|v| v.as_f64() as u64).unwrap_or(0),
+        sha256: a.get("sha256").map(|v| v.as_str().to_string()).unwrap_or_default(),
+        uploaded_at: a.get("uploaded_at").map(|v| v.as_str().to_string()).unwrap_or_default(),
+        manifest_message_id: a.get("manifest_message_id").map(|v| v.as_str().to_string()).unwrap_or_default(),
+        parts: a.get("parts").map(|v| v.as_arr()).unwrap_or_default().iter().map(|p| DiscordPart {
+            index: p.get("index").map(|v| v.as_f64() as usize).unwrap_or(0),
+            message_id: p.get("message_id").map(|v| v.as_str().to_string()).unwrap_or_default(),
+            attachment_id: p.get("attachment_id").map(|v| v.as_str().to_string()).unwrap_or_default(),
+            size: p.get("size").map(|v| v.as_f64() as u64).unwrap_or(0),
+            sha256: p.get("sha256").map(|v| v.as_str().to_string()).unwrap_or_default(),
+        }).collect(),
+    }).filter(|f| !f.store.is_empty() && !f.name.is_empty()).collect()
+}
+fn save_discord_manifest(shared: &Shared, files: &[DiscordFile]) -> Result<(), String> {
+    let rows: Vec<String> = files.iter().map(discord_file_json).collect();
+    fs::write(&shared.discord_manifest_path, format!("{{\"files\":[{}]}}", rows.join(",")))
+        .map_err(|e| format!("Could not save the Discord manifest: {}", e))
+}
+fn discord_files_json(shared: &Shared, store_filter: &str) -> String {
+    let rows: Vec<String> = load_discord_manifest(shared).iter()
+        .filter(|f| store_filter.trim().is_empty() || f.store.eq_ignore_ascii_case(store_filter.trim()))
+        .map(|f| format!(
+            "{{\"store\":{},\"name\":{},\"size\":{},\"sha256\":{},\"uploaded_at\":{},\"parts\":{}}}",
+            js(&f.store), js(&f.name), f.size, js(&f.sha256), js(&f.uploaded_at), f.parts.len()
+        )).collect();
+    format!("{{\"ok\":true,\"files\":[{}]}}", rows.join(","))
+}
+
+// Parse a Discord message object: returns (message_id, attachment_id, url)
+// of the first attachment. Error payloads carry a "message" field instead.
+fn parse_discord_message(text: &str) -> Result<(String, String, String), String> {
+    let j = parse_json(text);
+    let id = j.get("id").map(|v| v.as_str().to_string()).unwrap_or_default();
+    let attachments = j.get("attachments").map(|v| v.as_arr()).unwrap_or_default();
+    if id.is_empty() || attachments.is_empty() {
+        let msg = j.get("message").map(|v| v.as_str().to_string()).unwrap_or_default();
+        if !msg.is_empty() {
+            return Err(format!("Discord refused the request: {}", msg));
+        }
+        return Err("Discord returned an unreadable response (no message or attachment). Check the webhook still exists in your private channel.".to_string());
+    }
+    let a = &attachments[0];
+    Ok((
+        id,
+        a.get("id").map(|v| v.as_str().to_string()).unwrap_or_default(),
+        a.get("url").map(|v| v.as_str().to_string()).unwrap_or_default(),
+    ))
+}
+fn curl_bin() -> &'static str { if cfg!(windows) { "curl.exe" } else { "curl" } }
+fn run_curl(webhook: &str, args: &[String]) -> Result<String, String> {
+    let out = Command::new(curl_bin()).args(args).output()
+        .map_err(|e| format!("Could not run {} (needed for Discord): {}", curl_bin(), e))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    if !out.status.success() {
+        let stderr = scrub_discord_secret(&String::from_utf8_lossy(&out.stderr), webhook);
+        let body = scrub_discord_secret(stdout.trim(), webhook);
+        let detail = if !body.is_empty() { body } else { stderr.trim().to_string() };
+        return Err(format!("Discord request failed ({}): {}", out.status, detail.chars().take(300).collect::<String>()));
+    }
+    Ok(stdout)
+}
+fn discord_post_file(webhook: &str, file_path: &Path, display_name: &str, content: &str)
+    -> Result<(String, String, String), String> {
+    let safe_name: String = display_name.chars()
+        .map(|c| if c == '"' || c == ';' || c == '\\' || (c as u32) < 0x20 { '_' } else { c })
+        .collect();
+    let payload = format!("{{\"content\":{}}}", js(content));
+    let form_file = format!("files[0]=@{};filename={}", file_path.to_string_lossy(), safe_name);
+    let url = format!("{}?wait=true", webhook);
+    let text = run_curl(webhook, &[
+        "-sS".to_string(), "-X".to_string(), "POST".to_string(),
+        "-F".to_string(), format!("payload_json={}", payload),
+        "-F".to_string(), form_file,
+        url,
+    ])?;
+    parse_discord_message(&text).map_err(|e| scrub_discord_secret(&e, webhook))
+}
+fn discord_fresh_attachment_url(webhook: &str, message_id: &str) -> Result<String, String> {
+    // CDN links are signed and expire; fetching the message again through the
+    // webhook returns a fresh signed URL for the same attachment.
+    let url = format!("{}/messages/{}", webhook, message_id);
+    let text = run_curl(webhook, &["-sS".to_string(), url])?;
+    let (_, _, fresh) = parse_discord_message(&text).map_err(|e| scrub_discord_secret(&e, webhook))?;
+    if fresh.is_empty() {
+        return Err("Discord returned the message without a download link. The attachment may have been deleted from the channel.".to_string());
+    }
+    Ok(fresh)
+}
+fn discord_download_url(webhook: &str, url: &str, dest: &Path) -> Result<(), String> {
+    run_curl(webhook, &[
+        "-sS".to_string(), "-fL".to_string(),
+        "-o".to_string(), dest.to_string_lossy().to_string(),
+        url.to_string(),
+    ])?;
+    Ok(())
+}
+
+fn discord_upload(shared: &Shared, body: &Json) -> Result<String, String> {
+    let store_name = body.get("store").map(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let path_text = body.get("path").map(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let store = find_discord_store(shared, &store_name)?;
+    if path_text.is_empty() {
+        return Err("Choose a local file to upload to Discord first.".to_string());
+    }
+    let path = PathBuf::from(&path_text);
+    if !path.exists() {
+        return Err(format!("That file does not exist on this computer: {}", path_text));
+    }
+    if !path.is_file() {
+        return Err("Discord spare stores take one file at a time. Zip a folder first, then upload the zip.".to_string());
+    }
+    let file_name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".to_string());
+    let size = fs::metadata(&path).map_err(|e| e.to_string())?.len();
+    let whole_sha = sha256_file(&path)?;
+    let tmp = std::env::temp_dir().join(format!("adam-drivika-discord-{}-{}", std::process::id(), now_stamp_vn()));
+    let part_paths = split_file_to_parts(&path, &tmp, DISCORD_CHUNK_SIZE)?;
+    let total = part_paths.len();
+    let mut parts: Vec<DiscordPart> = Vec::new();
+    let mut failure: Option<String> = None;
+    for (i, part_path) in part_paths.iter().enumerate() {
+        let part_name = discord_part_name(&file_name, i + 1);
+        let content = format!("Adam Drivika spare copy: {} part {}/{}", file_name, i + 1, total);
+        match discord_post_file(&store.webhook, part_path, &part_name, &content) {
+            Ok((message_id, attachment_id, _)) => {
+                let part_size = fs::metadata(part_path).map(|m| m.len()).unwrap_or(0);
+                let part_sha = sha256_file(part_path).unwrap_or_default();
+                parts.push(DiscordPart { index: i + 1, message_id, attachment_id, size: part_size, sha256: part_sha });
+            }
+            Err(e) => {
+                failure = Some(format!(
+                    "Upload stopped at part {} of {}: {}. Parts already sent stay in the channel, but no manifest was saved, so the file is not listed and cannot be restored from this attempt. Fix the cause and upload again.",
+                    i + 1, total, e
+                ));
+                break;
+            }
+        }
+    }
+    if let Some(e) = failure {
+        let _ = fs::remove_dir_all(&tmp);
+        return Err(e);
+    }
+    let mut entry = DiscordFile {
+        store: store.name.clone(), name: file_name.clone(), size, sha256: whole_sha,
+        uploaded_at: now_stamp_vn(), manifest_message_id: String::new(), parts,
+    };
+    // Post the manifest to the channel too, so the file can be rebuilt even
+    // if this machine and its local manifest are lost.
+    let manifest_text = format!("{{\"app\":\"Adam Drivika\",\"kind\":\"discord-spare-manifest\",\"file\":{}}}", discord_file_json(&entry));
+    let manifest_path = tmp.join(format!("{}.drivika-manifest.json", file_name));
+    let mut warning = String::new();
+    if fs::write(&manifest_path, &manifest_text).is_ok() {
+        let content = format!("Adam Drivika manifest for {} ({} part(s)). Keep this message: it is the map back to the file.", file_name, total);
+        match discord_post_file(&store.webhook, &manifest_path, &format!("{}.drivika-manifest.json", file_name), &content) {
+            Ok((message_id, _, _)) => entry.manifest_message_id = message_id,
+            Err(e) => warning = format!(" All {} part(s) uploaded and the local manifest is saved, but posting the manifest copy to Discord failed: {}", total, e),
+        }
+    }
+    let mut files = load_discord_manifest(shared);
+    files.retain(|f| !(f.store.eq_ignore_ascii_case(&entry.store) && f.name == entry.name));
+    files.push(entry);
+    let saved = save_discord_manifest(shared, &files);
+    let _ = fs::remove_dir_all(&tmp);
+    saved?;
+    Ok(format!(
+        "{{\"ok\":true,\"message\":{}}}",
+        js(&format!("Uploaded “{}” to Discord store “{}” in {} part(s). SHA-256 recorded; download will verify it.{}",
+            file_name, store.name, total, warning))
+    ))
+}
+
+fn discord_download(shared: &Shared, body: &Json) -> Result<String, String> {
+    let store_name = body.get("store").map(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let name = body.get("name").map(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let dest_text = body.get("dest").map(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let store = find_discord_store(shared, &store_name)?;
+    if name.is_empty() || dest_text.is_empty() {
+        return Err("Choose a stored file and a destination folder first.".to_string());
+    }
+    let entry = load_discord_manifest(shared).into_iter()
+        .find(|f| f.store.eq_ignore_ascii_case(&store.name) && f.name == name)
+        .ok_or_else(|| format!("No file named “{}” in Discord store “{}”. Upload it first, or check the manifest on this machine.", name, store.name))?;
+    let dest_input = PathBuf::from(&dest_text);
+    let dest = if dest_input.is_dir() { dest_input.join(&entry.name) } else { dest_input.clone() };
+    if dest.exists() {
+        return Err(format!("Destination already exists, nothing was overwritten: {}", dest.display()));
+    }
+    if let Some(parent) = dest.parent() {
+        if !parent.as_os_str().is_empty() && !parent.exists() {
+            return Err(format!("Destination folder does not exist: {}", parent.display()));
+        }
+    }
+    let partial = PathBuf::from(format!("{}.partial", dest.to_string_lossy()));
+    let tmp = std::env::temp_dir().join(format!("adam-drivika-discord-dl-{}-{}", std::process::id(), now_stamp_vn()));
+    fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let mut sorted = entry.parts.clone();
+    sorted.sort_by_key(|p| p.index);
+    let total = sorted.len();
+    let mut part_paths: Vec<PathBuf> = Vec::new();
+    let mut failure: Option<String> = None;
+    for part in &sorted {
+        let part_path = tmp.join(discord_part_name(&entry.name, part.index));
+        let step = discord_fresh_attachment_url(&store.webhook, &part.message_id)
+            .and_then(|url| discord_download_url(&store.webhook, &url, &part_path));
+        if let Err(e) = step {
+            failure = Some(format!(
+                "Download stopped at part {} of {}: {}. Nothing was written to the destination; the file stays in Discord and you can retry.",
+                part.index, total, e
+            ));
+            break;
+        }
+        let got_sha = sha256_file(&part_path).unwrap_or_default();
+        if !part.sha256.is_empty() && got_sha != part.sha256 {
+            failure = Some(format!(
+                "Part {} of {} arrived corrupted (SHA-256 mismatch). Nothing was written to the destination; retry the download.",
+                part.index, total
+            ));
+            break;
+        }
+        part_paths.push(part_path);
+    }
+    if let Some(e) = failure {
+        // Keep whatever arrived as .partial evidence, never as the real file.
+        if !part_paths.is_empty() {
+            let _ = join_parts_to_file(&part_paths, &partial);
+        }
+        let _ = fs::remove_dir_all(&tmp);
+        return Err(e);
+    }
+    let joined_sha = join_parts_to_file(&part_paths, &partial)?;
+    let _ = fs::remove_dir_all(&tmp);
+    if joined_sha != entry.sha256 {
+        return Err(format!(
+            "The rebuilt file does not match the manifest SHA-256, so it was kept as {} and NOT renamed to the destination. Retry the download; if it keeps failing, a part in the Discord channel may have been replaced.",
+            partial.display()
+        ));
+    }
+    fs::rename(&partial, &dest).map_err(|e| format!("Verified, but could not move the file into place: {}", e))?;
+    Ok(format!(
+        "{{\"ok\":true,\"message\":{}}}",
+        js(&format!("Downloaded “{}” from Discord store “{}” ({} part(s)) to {} and verified its SHA-256.",
+            entry.name, store.name, total, dest.display()))
+    ))
+}
+
+fn handle_api(shared: &Arc<Shared>, method: &str, path: &str, query: &str, body_text: &str) -> (u16, String) {
     let body = if body_text.trim().is_empty() { Json::Null } else { parse_json(body_text) };
     let result: Result<String, String> = match (method, path) {
         ("GET", "/api/status") => Ok(status_json(shared)),
@@ -1322,6 +1781,15 @@ fn handle_api(shared: &Arc<Shared>, method: &str, path: &str, body_text: &str) -
         ("POST", "/api/explore/move") => explore_copy_move(shared, &body, true),
         ("POST", "/api/connect") => connect_drive(shared, &body),
         ("POST", "/api/connect-telegram") => connect_telegram(shared, &body),
+        ("POST", "/api/connect-discord") => connect_discord(shared, &body),
+        ("GET", "/api/discord/stores") => Ok(discord_stores_json(shared)),
+        ("GET", "/api/discord/files") => {
+            let store = query.split('&').find_map(|pair| pair.split_once('='))
+                .filter(|(k, _)| *k == "store").map(|(_, v)| url_decode(v)).unwrap_or_default();
+            Ok(discord_files_json(shared, &store))
+        }
+        ("POST", "/api/discord/upload") => discord_upload(shared, &body),
+        ("POST", "/api/discord/download") => discord_download(shared, &body),
         ("POST", "/api/open") => open_local_path(&body),
         ("POST", "/api/power") => power_action(&body),
         ("POST", "/api/scan") => {
@@ -1465,7 +1933,8 @@ fn handle_conn(shared: Arc<Shared>, stream: TcpStream) {
         if !token_ok {
             (403, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"Missing session token. Reopen the page from the app window.\"}".to_string())
         } else {
-            let (s, text) = handle_api(&shared, &method, &path, &body_text);
+            let query = raw_path.split('?').nth(1).unwrap_or("");
+            let (s, text) = handle_api(&shared, &method, &path, query, &body_text);
             (s, "application/json; charset=utf-8", text)
         }
     } else {
@@ -1534,6 +2003,8 @@ fn main() {
         vault_child: Mutex::new(None),
         vault_path: exe_dir.join("vault.json"),
         accounts_path: exe_dir.join("accounts.json"),
+        discord_stores_path: std::env::var("ADAM_DISCORD_STORES").map(PathBuf::from).unwrap_or_else(|_| exe_dir.join("discord-stores.json")),
+        discord_manifest_path: std::env::var("ADAM_DISCORD_MANIFEST").map(PathBuf::from).unwrap_or_else(|_| exe_dir.join("discord-manifest.json")),
         backup_path: exe_dir.join("backup-profiles.json"),
     });
     if args.iter().any(|a| a == "mcp") {
@@ -3095,6 +3566,58 @@ mod tests {
         assert!(!valid_email("not-an-email"));
         assert_eq!(sha256_hex(normalize_email(" You@Gmail.com ").as_bytes()),
                    sha256_hex(b"you@gmail.com"));
+    }
+
+    #[test]
+    fn discord_webhook_parse_va_che() {
+        let url = "https://discord.com/api/webhooks/123456789012345678/AbC-123_xYzAbC-123_xYzAbC-123_xYzAbC-123_xYz";
+        let (id, token) = parse_discord_webhook(url).unwrap();
+        assert_eq!(id, "123456789012345678");
+        assert!(!token.is_empty());
+        assert_eq!(mask_discord_webhook(url), "123456789012345678/***");
+        assert!(!mask_discord_webhook(url).contains(&token));
+        assert!(parse_discord_webhook("https://example.com/api/webhooks/123/abc").is_none());
+        assert!(parse_discord_webhook("https://discord.com/api/webhooks/abc/short").is_none());
+        assert!(parse_discord_webhook("not a url").is_none());
+        let scrubbed = scrub_discord_secret(&format!("curl failed for {}", url), url);
+        assert!(!scrubbed.contains(&token));
+    }
+    #[test]
+    fn discord_cat_ghep_manh_va_hash() {
+        assert_eq!(discord_part_name("video.mp4", 1), "video.mp4.part001");
+        assert_eq!(discord_part_name("video.mp4", 12), "video.mp4.part012");
+        assert_eq!(discord_chunk_ranges(0, 10), vec![(0, 0)]);
+        assert_eq!(discord_chunk_ranges(25, 10), vec![(0, 10), (10, 10), (20, 5)]);
+        assert_eq!(discord_chunk_ranges(20, 10), vec![(0, 10), (10, 10)]);
+        let dir = std::env::temp_dir().join(format!("drivika-discord-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("data.bin");
+        let data: Vec<u8> = (0..100_000u32).map(|i| (i % 251) as u8).collect();
+        fs::write(&src, &data).unwrap();
+        let parts = split_file_to_parts(&src, &dir.join("parts"), 30_000).unwrap();
+        assert_eq!(parts.len(), 4);
+        assert_eq!(fs::metadata(&parts[3]).unwrap().len(), 10_000);
+        let joined = dir.join("joined.bin");
+        let sha = join_parts_to_file(&parts, &joined).unwrap();
+        assert_eq!(sha, sha256_hex(&data));
+        assert_eq!(sha, sha256_file(&src).unwrap());
+        assert_eq!(fs::read(&joined).unwrap(), data);
+        // Streaming hash across many small updates matches one-shot.
+        let mut h = Sha256::new();
+        for chunk in data.chunks(999) { h.update(chunk); }
+        assert_eq!(h.finalize_hex(), sha256_hex(&data));
+        let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn discord_parse_phan_hoi_mau() {
+        let sample = r#"{"id":"111222333","channel_id":"999","attachments":[{"id":"444555666","filename":"a.bin.part001","size":19922944,"url":"https://cdn.discordapp.com/attachments/999/444555666/a.bin.part001?ex=abc&is=def&hm=ghi"}]}"#;
+        let (mid, aid, url) = parse_discord_message(sample).unwrap();
+        assert_eq!(mid, "111222333");
+        assert_eq!(aid, "444555666");
+        assert!(url.contains("cdn.discordapp.com"));
+        assert!(parse_discord_message(r#"{"message":"Unknown Webhook","code":10015}"#).is_err());
+        assert!(parse_discord_message("{}").is_err());
     }
     #[test]
     fn ngay_thang() {

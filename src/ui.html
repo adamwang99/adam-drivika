@@ -14,7 +14,7 @@ nav{display:flex;gap:8px;padding:16px 28px 0;flex-wrap:wrap}nav button{border:1p
 main{padding:18px 28px 34px;max-width:1380px;margin:auto}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}@media(max-width:900px){.grid{grid-template-columns:1fr}header,main,nav{padding-left:16px;padding-right:16px}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 8px 26px #17233b12;margin-bottom:18px}
 .card h2{margin:0 0 6px;font-size:19px}.hint{color:var(--muted);line-height:1.5}.small{font-size:13px;color:var(--muted)}
-label{display:block;font-weight:700;margin:14px 0 6px}input[type=text],input[type=number],select{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:11px;font-size:15px;background:#fff;color:var(--ink)}
+label{display:block;font-weight:700;margin:14px 0 6px}input[type=text],input[type=number],input[type=email],input[type=password],select{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:11px;font-size:15px;background:#fff;color:var(--ink)}
 input:focus,select:focus{outline:2px solid #f2a90066;border-color:var(--amber)}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1}.row .narrow{flex:0 0 auto}
 button.btn{border:0;border-radius:11px;padding:11px 16px;font-weight:800;cursor:pointer;background:var(--amber);color:#231600}button.btn:hover{background:#e7ad3f}
@@ -80,184 +80,86 @@ code{background:#eef2f7;padding:2px 6px;border-radius:6px}
 .pc-bar i{display:block;height:100%;background:var(--amber);border-radius:99px}
 .pc-bar i.full{background:var(--bad)}
 .pc-free{margin-top:9px;color:var(--muted);font-size:14px}
+
+/* Sidebar layout */
+body{display:grid;grid-template-columns:236px minmax(0,1fr);grid-template-areas:"side main" "side foot";min-height:100vh}
+header{grid-area:side;flex-direction:column;align-items:stretch;justify-content:flex-start;position:sticky;top:0;height:100vh;padding:22px 16px;gap:18px}
+main{grid-area:main;width:100%}
+footer{grid-area:foot;width:100%}
+.brand{flex-direction:column;align-items:flex-start;gap:8px}
+nav{display:flex;flex-direction:column;gap:6px;padding:0;flex-wrap:nowrap}
+nav button{display:flex;align-items:center;gap:12px;border:0;background:transparent;color:#dbe5f7;padding:12px 14px;border-radius:12px;font-weight:700;cursor:pointer;text-align:left;font-size:15px}
+nav button:hover{background:#ffffff14}
+nav button.active{background:var(--amber);color:#231600}
+#statusBox{margin-top:auto;text-align:left!important}
+.ic{width:22px;height:22px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ic.fill{fill:currentColor;stroke:none}
+.pc-icon{color:var(--navy)} .pc-icon .ic{width:42px;height:42px}
+.xp-thumb .ic{width:52px;height:52px;color:#8a6d1f}
+.xp-row .ic,.xp-nav .ic{width:20px;height:20px;color:#8a6d1f}
+.info{position:relative;display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--muted);color:var(--muted);font-size:11px;font-weight:900;cursor:help;vertical-align:middle;margin-left:6px;background:#fff}
+.info:hover,.info:focus{border-color:var(--amber2);color:var(--amber2);outline:none}
+.info::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);width:260px;background:var(--navy);color:#fff;font-weight:500;font-size:13px;line-height:1.45;padding:10px 12px;border-radius:10px;box-shadow:0 12px 30px #101b3140;opacity:0;pointer-events:none;transition:opacity .15s;z-index:80;text-align:left}
+.info:hover::after,.info:focus::after{opacity:1}
+.setup-sub{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+.setup-sub button{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:#fff;padding:9px 14px;border-radius:999px;font-weight:700;cursor:pointer;color:var(--ink)}
+.setup-sub button.active{background:var(--navy);color:#fff;border-color:var(--navy)}
+.setup-sub .ic{width:18px;height:18px}
+h2 .ic{vertical-align:-4px;margin-right:8px;color:var(--amber2)}
+@media(max-width:860px){body{grid-template-columns:72px minmax(0,1fr)}header{padding:16px 10px}.brand h1,.brand .sub,nav button span,#statusBox{display:none}nav button{justify-content:center;padding:12px 0}main{padding:16px}footer{padding:0 16px 20px}}
+/* Guide */
+#guideModal{position:fixed;inset:0;background:#101b31cc;z-index:100;display:none;place-items:center;padding:18px}
+.guide-card{background:#fff;border-radius:22px;max-width:760px;width:100%;max-height:94vh;overflow:auto;padding:28px;box-shadow:0 30px 80px #0008}
+.guide-top{display:flex;align-items:center;gap:14px}
+.guide-steps{display:flex;gap:6px;flex:1}
+.guide-steps i{height:8px;flex:1;border-radius:99px;background:#e8edf6}
+.guide-steps i.on{background:var(--amber)}
+.guide-art{background:linear-gradient(160deg,#fffaf0,#f6f8fc);border:1px solid var(--line);border-radius:18px;padding:18px;margin:18px 0}
+.guide-art svg{width:100%;height:auto;display:block}
+.guide-lines{margin:0;padding-left:22px;line-height:1.65;color:var(--ink)}
+.guide-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px;align-items:center}
+.guide-actions .sp{flex:1}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol><symbol id="i-transfer" viewBox="0 0 24 24"><path d="M4 7h13M13 3l4 4-4 4"/><path d="M20 17H7M11 13l-4 4 4 4"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></symbol><symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.2 8.6 4.5 4.5 0 0 0 7 18z"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M8 4h8"/><circle cx="9" cy="13" r="1" fill="currentColor"/><circle cx="15" cy="13" r="1" fill="currentColor"/><path d="M9 16.5h6"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".5" fill="currentColor"/></symbol><symbol id="i-drive" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></symbol><symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></symbol><symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 10 14"/><path d="M21 3l-7 18-4-7-7-4z"/></symbol><symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M3 17l5-4 4 3 3-2 6 4"/></symbol><symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/></symbol><symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l10-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></symbol><symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 2h8l4 4v16H6z"/><path d="M14 2v4h4"/></symbol><symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5"/><path d="M5 9v11h14V9M10 13h4"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/></symbol><symbol id="i-cut" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8 7.5 20 19M8 16.5 20 5"/></symbol><symbol id="i-paste" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4a3 3 0 0 1 6 0"/></symbol></defs></svg>
 <header>
   <div class="brand"><div>
     <img id="logoData" alt="Adam Drivika" style="width:52px;height:52px;border-radius:14px;vertical-align:middle;margin-right:12px" src="data:image/png;base64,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"><h1 style="display:inline-block;vertical-align:middle">Adam Drivika <span class="pill">__VERSION__</span></h1>
     <div class="sub">One drive for all your storage</div>
   </div></div>
+  <nav><button class="active" data-tab="thispc"><svg class="ic"><use href="#i-home"/></svg><span>This PC</span></button><button class="" data-tab="explorer"><svg class="ic"><use href="#i-folder"/></svg><span>File Explorer</span></button><button class="" data-tab="transfer"><svg class="ic"><use href="#i-transfer"/></svg><span>Transfers</span></button><button class="" data-tab="setup"><svg class="ic"><use href="#i-gear"/></svg><span>Setup</span></button></nav>
   <div id="statusBox" class="small" style="color:#dbe5f7;text-align:right">Checking connection…</div>
 </header>
 
-<nav>
-  <button class="active" data-tab="thispc">THIS PC</button>
-  <button data-tab="transfer">TRANSFER</button>
-  <button data-tab="size">STORAGE</button>
-  <button data-tab="software">SOFTWARE</button>
-  <button data-tab="about">ABOUT</button>
-  <button data-tab="explorer">FILE MANAGER</button>
-  <button data-tab="backup">AUTO BACKUP</button>
-  <button data-tab="agent">AGENT / MCP</button>
-</nav>
+
 
 <main>
 <div id="powerBanner" class="hidden"></div>
 
 <section id="tab-thispc">
   <div id="safetyBanner" class="card hidden" style="background:#fff4d6;border-color:#e8c96a">
-    <div class="row" style="align-items:center"><div style="flex:1"><b>⚠️ Not protected yet.</b>
-    <span class="hint">Connect a backup store on a different account and mount the read-only backup vault, so one locked account cannot take both copies.</span></div>
+    <div class="row" style="align-items:center"><div style="flex:1"><b>Not protected yet.</b>
+    <span class="hint">Backup on a different account + read-only vault.</span><span class="info" tabindex="0" data-tip="Connect a backup store on a different account and mount the read-only backup vault, so one locked account cannot take both copies.">i</span></div>
     <button class="btn ghost narrow" onclick="dismissSafetyBanner()">Remind me later</button></div>
   </div>
   <div class="card" id="safetyCard">
-    <div class="row" style="align-items:center"><div style="flex:1"><h2 style="margin:0">Safety setup</h2>
+    <div class="row" style="align-items:center"><div style="flex:1"><h2 style="margin:0"><svg class="ic"><use href="#i-shield"/></svg>Safety</h2>
     <div class="hint" id="safetyState">Checking…</div></div><b id="safetyCount" style="flex:0 0 auto"></b></div>
     <div id="safetySteps" style="margin-top:12px"></div>
     <div id="safetyWarn" class="notice hidden" style="background:#fff4d6;border-color:#e8c96a"></div>
   </div>
   <div class="card">
-    <div class="row" style="align-items:center"><div style="flex:1"><h2 style="margin:0">Connected accounts</h2>
-    <div class="hint">Declared account emails, shown masked, so you can spot when the main store and the backup store are really the same account. Only the masked form and a hash are stored on this machine.</div></div>
+    <div class="row" style="align-items:center"><div style="flex:1"><h2 style="margin:0"><svg class="ic"><use href="#i-cloud"/></svg>Accounts<span class="info" tabindex="0" data-tip="Declared account emails, shown masked, so you can spot when the main store and the backup store are really the same account. Only the masked form and a hash are stored on this machine.">i</span></h2></div>
     <button class="btn ghost narrow" onclick="loadAccounts()">Refresh</button></div>
     <div id="accountsBox" style="margin-top:12px"><div class="hint">Loading accounts…</div></div>
   </div>
   <div class="card">
     <div class="row" style="align-items:center">
-      <div style="flex:1"><h2 style="margin:0">This PC</h2>
-      <div class="hint">Every drive and connected store in one place. Click a drive to open it in the File Manager.</div></div>
+      <div style="flex:1"><h2 style="margin:0"><svg class="ic"><use href="#i-drive"/></svg>Drives</h2></div>
       <button class="btn narrow" onclick="loadThisPc()">Refresh</button>
     </div>
     <div id="pcGrid" class="pc-grid" style="margin-top:16px"><div class="hint">Measuring drives…</div></div>
-  </div>
-</section>
-<section id="tab-transfer" class="hidden">
-  <div class="grid">
-    <div class="card">
-      <h2>1. Connect Google Drive</h2>
-      <div class="hint">Give each Drive a short name, for example <code>drive-main</code> or <code>drive-backup</code>. Sign-in happens on Google's own page; credentials stay on this machine and the app never sees your password.</div>
-      <label>New Drive name</label>
-      <input type="text" id="remoteName" placeholder="drive-main" autocomplete="off">
-      <label>Account email (for duplicate check)</label>
-      <input type="email" id="driveEmail" placeholder="you@gmail.com" autocomplete="off">
-      <div class="hint">Optional, but recommended: only a masked form (ad***15@gmail.com) and a hash are stored on this machine to detect when the main and backup stores are the same account. The full email is never stored or sent anywhere.</div>
-      <div class="row" style="margin-top:12px">
-        <button class="btn" onclick="connectDrive(false)">Connect read + write</button>
-        <button class="btn ghost" onclick="connectDrive(true)">Connect read-only</button>
-      </div>
-      <div id="connectMsg" class="msg"></div>
-      <label>Connected Drives</label>
-      <div id="remotes"><span class="hint">No Drive connected yet.</span></div>
-      <div class="notice">The Google sign-in screen may show a different app name during early development; that is expected. A dedicated Adam Uses AI OAuth client is planned for public release.</div>
-    </div>
-
-    <div class="card"><h2>Connect Telegram as a spare store</h2>
-<div class="hint">Each private channel becomes one store. Files up to 2 GB per message, 4 GB with Premium; larger files are split automatically. Use a spare account only, as a second or third copy, never your only copy. Get the API ID and API hash at my.telegram.org/apps using that spare account.</div>
-<label>Account email (for duplicate check)</label>
-<input type="email" id="tgEmail" placeholder="you@gmail.com" autocomplete="off">
-<div class="hint">Optional: only a masked form and a hash are stored on this machine to detect duplicate accounts. The full email is never stored or sent anywhere.</div>
-<div class="row" style="margin-top:12px"><input id="tgName" placeholder="Store name, e.g. telegram-spare" style="flex:1"><input id="tgApiId" placeholder="API ID" style="flex:1"><input id="tgApiHash" placeholder="API hash" style="flex:2"><button onclick="connectTelegram()">Connect Telegram</button></div></div>
-<div class="card">
-      <h2>2. Add a transfer pair</h2>
-      <label>Source</label>
-      <div class="row"><input type="text" id="source" placeholder="D:\Video  or  drive-main:Video  or  paste a Drive folder link"><button class="btn ghost narrow" onclick="openPicker('source')">📂 Browse</button></div>
-      <label>Destination</label>
-      <div class="row"><input type="text" id="dest" placeholder="drive-backup:Video  or  D:\Downloads"><button class="btn ghost narrow" onclick="openPicker('dest')">📂 Browse</button></div>
-      <label>Drive used to read the folder link (when the source is a link)</label>
-      <select id="viaRemote"><option value="">— choose a connected Drive —</option></select>
-      <div class="row">
-        <div><label>Mode</label>
-          <select id="mode">
-            <option value="copy">Safe copy — never deletes the destination</option>
-            <option value="snapshot">Snapshot backup — keeps older versions</option>
-            <option value="sync">Mirror sync — deletes extra files at the destination</option>
-          </select>
-        </div>
-        <div><label>Speed</label>
-          <select id="speed" onchange="speedPreset()">
-            <option value="balanced">Balanced — 4 streams, stable</option>
-            <option value="fast">Fastest — 8 streams, large and many small files</option>
-            <option value="gentle">Gentle — 2 streams, light on your network</option>
-          </select>
-        </div>
-        <div class="narrow" style="flex-basis:130px"><label>Parallel streams</label>
-          <input type="number" id="transfers" value="4" min="1" max="32">
-        </div>
-      </div>
-      <div class="checks">
-        <label><input type="checkbox" id="checksum" checked> Check MD5, skip identical files</label>
-        <label><input type="checkbox" id="excludeSecrets"> Skip key/token/.env files</label>
-      </div>
-      <div id="modeNote" class="notice green"></div>
-      <div class="row" style="margin-top:14px">
-        <button class="btn dark" onclick="addJob()">＋ Add to queue</button>
-      </div>
-      <div id="addMsg" class="msg"></div>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>3. Transfer queue</h2>
-    <div class="hint">Pairs run one after another so Google quota is not flooded. If the network drops, run the same queue again: identical files are skipped thanks to MD5.</div>
-    <div id="queueList"><p class="hint">No pairs yet.</p></div>
-    <div class="row" style="margin-top:16px">
-      <button class="btn ghost" onclick="runQueue(true)">Dry run (writes nothing)</button>
-      <button class="btn" onclick="runQueue(false)">▶ Run for real</button>
-      <button class="btn danger narrow" onclick="stopQueue()">Stop</button>
-      <select id="powerAfter" class="narrow" style="flex-basis:230px">
-        <option value="">When done: keep the computer on</option>
-        <option value="sleep">When done: put the computer to sleep</option>
-        <option value="shutdown">When done: shut down</option>
-      </select>
-    </div>
-    <div id="runMsg" class="msg"></div>
-    <label>Log</label>
-    <pre id="logBox">Not run yet.</pre>
-  </div>
-</section>
-
-<section id="tab-size" class="hidden">
-  <div class="card">
-    <h2>Storage overview</h2>
-    <div class="hint">Figures come directly from each provider. Free space in one store cannot be used by another, and data replicated to two places uses space in both.</div>
-    <div class="row" style="margin-top:12px"><button class="btn narrow" onclick="loadCapacity()">Refresh capacity</button></div>
-    <div id="capacityBox" style="margin-top:12px"></div>
-  </div>
-  <div class="card">
-    <h2>Inspect a folder</h2>
-    <div class="hint">Enter a folder on this computer, for example <code>C:\Users</code>, or a Drive path like <code>drive-main:Video</code>. Bigger tiles use more space. This view only inspects and opens folders; there is no one-click delete, to avoid data loss.</div>
-    <div class="row" style="margin-top:14px">
-      <input type="text" id="scanPath" placeholder="C:\Users  or  drive-main:Video">
-      <button class="btn narrow" onclick="scanSize()">Inspect</button>
-      <button class="btn ghost narrow" onclick="openPath(document.getElementById('scanPath').value)">Open folder</button>
-    </div>
-    <div id="scanMsg" class="msg"></div>
-    <div id="scanAbout" class="notice hidden"></div>
-    <div id="treemap" class="treemap"></div>
-    <div id="scanTable"></div>
-  </div>
-</section>
-
-<section id="tab-about" class="hidden">
-  <div class="card">
-    <h2>Adam Drivika</h2>
-    <div class="hint">One drive for all your storage.</div>
-    <p>Adam Drivika is a free desktop app by <b>Adam Uses AI</b> that brings your own storage together in one virtual drive: Google Drive accounts, local disks, NAS and other clouds, with scheduled backup, replication to a second location, and controlled access for AI agents. Your files stay in your own accounts. We never host your data and never see your passwords.</p>
-    <p><b>Adam Drivika is made by Adam Uses AI</b><br>Learn with discernment · Work with purpose<br>Website: <a href="https://adamusesai.com" target="_blank" rel="noopener">adamusesai.com</a> · Email: <a href="mailto:hello@adamusesai.com">hello@adamusesai.com</a></p>
-    <p class="hint">Version __VERSION__ · Free for personal and business use under the MIT License. Third-party components keep their own licenses, included in the package.</p>
-  </div>
-</section>
-<section id="tab-software" class="hidden">
-  <div class="card">
-    <h2>Installed Windows software</h2>
-    <div class="hint">Read from the Registry and sorted by the size each installer declared. These figures can differ from the real space used on disk.</div>
-    <div class="row" style="margin-top:14px">
-      <input type="text" id="softSearch" placeholder="Search software…" oninput="renderSoftware()">
-      <button class="btn narrow" onclick="loadSoftware()">Load list</button>
-    </div>
-    <div id="softMsg" class="msg"></div>
-    <div id="softTable"></div>
   </div>
 </section>
 <section id="tab-explorer" class="hidden">
@@ -271,12 +173,12 @@ code{background:#eef2f7;padding:2px 6px;border-radius:6px}
         <input type="text" class="xp-search" id="exploreFilter" placeholder="Search this folder…" oninput="renderExplore()">
       </div>
       <div class="xp-tools">
-        <div class="seg"><button id="xpViewGrid" class="on" onclick="setXpView('grid')">▦ Grid</button><button id="xpViewList" onclick="setXpView('list')">☰ List</button></div>
-        <button class="btn ghost narrow" onclick="toggleVirtualPanel()">Combined virtual drive</button>
-        <span class="hint" id="xpHint">Click once to select, twice to open. Right-click to copy, cut and paste, just like Explorer.</span>
+        <div class="seg"><button id="xpViewGrid" class="on" onclick="setXpView('grid')">Grid</button><button id="xpViewList" onclick="setXpView('list')">List</button></div>
+        <button class="btn ghost narrow" onclick="toggleVirtualPanel()">Virtual drive</button>
+        <span class="hint" id="xpHint">Right-click: copy, cut, paste.</span>
       </div>
       <div id="virtualPanel" class="hidden" style="padding:14px;border-bottom:1px solid var(--line);background:#fffaf0">
-        <div class="hint">Tick the drives and stores to combine, then click <b>Create virtual drive</b>: each source becomes a folder inside <code>adam-virtual:</code>. Mounting it as a drive letter for Windows File Explorer needs the free <b>WinFsp</b> driver installed once (winfsp.dev).</div>
+        <div class="hint">Combine stores into one drive.<span class="info" tabindex="0" data-tip="Tick the drives and stores to combine, then click Create virtual drive: each source becomes a folder inside adam-virtual:. Mounting it as a drive letter for Windows File Explorer needs the free WinFsp driver installed once (winfsp.dev).">i</span></div>
         <div id="virtualSources" class="row" style="align-items:flex-start;margin-top:10px"></div>
         <div class="row" style="margin-top:12px">
           <button class="btn narrow" onclick="createVirtual()">Create adam-virtual: drive</button>
@@ -287,18 +189,168 @@ code{background:#eef2f7;padding:2px 6px;border-radius:6px}
         </div>
         <div id="mountStatus" class="notice hidden"></div>
       </div>
-      <div id="vaultBanner" class="hidden" style="padding:10px 14px;background:#fff4d6;border-bottom:1px solid var(--line);font-weight:700">🔒 Read-only backup vault — you can view and copy files out, but nothing can be written, moved or deleted here.</div>
+      <div id="vaultBanner" class="hidden" style="padding:10px 14px;background:#fff4d6;border-bottom:1px solid var(--line);font-weight:700">Read-only backup vault — you can view and copy files out, but nothing can be written, moved or deleted here.</div>
       <div class="xp-body" id="exploreList" oncontextmenu="xpMenu(event,'',true,'')"></div>
       <div class="xp-status" id="xpStatus"></div>
     </div>
-    <aside class="xp-prev" id="explorePreview"><div class="hint">Click a file to preview it here: images, video, audio, PDF and text open inline; other files show details and a download button.</div></aside>
+    <aside class="xp-prev" id="explorePreview"><div class="hint">Select a file to preview.</div></aside>
   </div>
   <input type="hidden" id="explorePath">
 </section>
-<section id="tab-backup" class="hidden">
+<section id="tab-transfer" class="hidden">
   <div class="card">
-    <h2>Automatic backup between two Drives</h2>
-    <div class="hint">First connect your <b>main Drive read-only</b> and a <b>backup Drive read + write on a different Google account</b> in the TRANSFER tab. Each profile runs on schedule while the app is open: the latest copy lives in <code>destination/current</code>, overwritten or deleted files move to <code>destination/versions/date-time</code>. Sensitive files are excluded automatically.</div>
+      <h2><svg class="ic"><use href="#i-transfer"/></svg>New transfer</h2>
+      <label>Source</label>
+      <div class="row"><input type="text" id="source" placeholder="D:\Video  or  drive-main:Video  or  paste a Drive folder link"><button class="btn ghost narrow" onclick="openPicker('source')">Browse</button></div>
+      <label>Destination</label>
+      <div class="row"><input type="text" id="dest" placeholder="drive-backup:Video  or  D:\Downloads"><button class="btn ghost narrow" onclick="openPicker('dest')">Browse</button></div>
+      <label>Link reader Drive<span class="info" tabindex="0" data-tip="When the source is a Drive folder link, choose a connected Drive to read it. A read-only Drive works.">i</span></label>
+      <select id="viaRemote"><option value="">— choose a connected Drive —</option></select>
+      <div class="row">
+        <div><label>Mode</label>
+          <select id="mode">
+            <option value="copy">Safe copy</option>
+            <option value="snapshot">Snapshot</option>
+            <option value="sync">Mirror sync</option>
+          </select>
+        </div>
+        <div><label>Speed</label>
+          <select id="speed" onchange="speedPreset()">
+            <option value="balanced">Balanced</option>
+            <option value="fast">Fastest</option>
+            <option value="gentle">Gentle</option>
+          </select>
+        </div>
+        <div class="narrow" style="flex-basis:130px"><label>Streams<span class="info" tabindex="0" data-tip="Parallel file streams. More streams help many small files; too many can hit provider rate limits.">i</span></label>
+          <input type="number" id="transfers" value="4" min="1" max="32">
+        </div>
+      </div>
+      <div class="checks">
+        <label><input type="checkbox" id="checksum" checked> MD5 check</label>
+        <label><input type="checkbox" id="excludeSecrets"> Skip secrets</label>
+      </div>
+      <div id="modeNote" class="notice green"></div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn dark" onclick="addJob()">Add to queue</button>
+      </div>
+      <div id="addMsg" class="msg"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Queue<span class="info" tabindex="0" data-tip="Pairs run one after another so Google quota is not flooded. If the network drops, run the same queue again: identical files are skipped thanks to MD5.">i</span></h2>
+    <div id="queueList"><p class="hint">No pairs yet.</p></div>
+    <div class="row" style="margin-top:16px">
+      <button class="btn ghost" onclick="runQueue(true)">Dry run (writes nothing)</button>
+      <button class="btn" onclick="runQueue(false)">Run</button>
+      <button class="btn danger narrow" onclick="stopQueue()">Stop</button>
+      <select id="powerAfter" class="narrow" style="flex-basis:230px">
+        <option value="">When done: keep the computer on</option>
+        <option value="sleep">When done: put the computer to sleep</option>
+        <option value="shutdown">When done: shut down</option>
+      </select>
+    </div>
+    <div id="runMsg" class="msg"></div>
+    <label>Log</label>
+    <pre id="logBox">Not run yet.</pre>
+  </div>
+</section>
+
+
+
+
+
+
+
+
+
+<div id="guideModal" role="dialog" aria-modal="true" aria-label="Setup guide">
+  <div class="guide-card">
+    <div class="guide-top">
+      <b id="guideStepLabel">Step 1 of 5</b>
+      <div class="guide-steps" id="guideDots"><i></i><i></i><i></i><i></i><i></i></div>
+      <button class="btn ghost narrow" onclick="closeGuide()">Skip</button>
+    </div>
+    <h2 id="guideTitle" style="margin:18px 0 0;font-size:26px"></h2>
+    <div class="guide-art" id="guideArt"></div>
+    <ol class="guide-lines" id="guideLines"></ol>
+    <div class="guide-actions">
+      <button class="btn ghost narrow" id="guideBack" onclick="guideMove(-1)">Back</button>
+      <span class="sp"></span>
+      <button class="btn ghost narrow" id="guideAction" onclick="guideDoAction()"></button>
+      <button class="btn narrow" id="guideNext" onclick="guideMove(1)">Next</button>
+    </div>
+  </div>
+</div>
+<div id="xpMenu" class="hidden" style="position:fixed;z-index:60;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px #101b3133;padding:6px;min-width:220px"></div>
+<div id="pickerModal" style="position:fixed;inset:0;background:#101b3188;z-index:50;display:none;place-items:center;padding:18px">
+  <div style="background:#fff;border-radius:16px;max-width:720px;width:100%;max-height:86vh;display:flex;flex-direction:column;overflow:hidden">
+    <div style="padding:16px 18px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center">
+      <b style="flex:1">Choose a folder</b>
+      <button class="btn ghost narrow" onclick="pickerGo('')">⌂ Virtual root</button>
+      <button class="btn ghost narrow" onclick="pickerUp()">↑ Up one level</button>
+      <button class="btn ghost narrow" onclick="closePicker()">Close</button>
+    </div>
+    <div id="pickerCrumb" class="hint" style="padding:10px 18px 0"></div>
+    <div id="pickerList" style="overflow:auto;padding:10px 18px;min-height:260px"></div>
+    <div style="padding:14px 18px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:center">
+      <span class="hint" id="pickerCurrent" style="flex:1;word-break:break-all"></span>
+      <button class="btn narrow" onclick="pickerChoose()">Choose this folder</button>
+    </div>
+  </div>
+</div>
+<section id="tab-setup" class="hidden">
+  <div class="setup-sub">
+    <button class="active" data-panel="setup-connect" onclick="showSetup('setup-connect',this)"><svg class="ic"><use href="#i-cloud"/></svg>Connect stores</button>
+    <button data-panel="setup-backup" onclick="showSetup('setup-backup',this)"><svg class="ic"><use href="#i-shield"/></svg>Backup</button>
+    <button data-panel="setup-size" onclick="showSetup('setup-size',this)"><svg class="ic"><use href="#i-drive"/></svg>Storage</button>
+    <button data-panel="setup-software" onclick="showSetup('setup-software',this)"><svg class="ic"><use href="#i-layers"/></svg>Software</button>
+    <button data-panel="setup-agent" onclick="showSetup('setup-agent',this)"><svg class="ic"><use href="#i-bot"/></svg>Agent / MCP</button>
+    <button data-panel="setup-about" onclick="showSetup('setup-about',this)"><svg class="ic"><use href="#i-info"/></svg>About</button>
+  </div>
+  <div id="setup-connect" class="setup-panel"><div class="grid">
+    <div class="card">
+      <h2><svg class="ic"><use href="#i-cloud"/></svg>Google Drive<span class="info" tabindex="0" data-tip="Give each Drive a short name, for example drive-main or drive-backup. Sign-in happens on Google own page; credentials stay on this machine and the app never sees your password.">i</span></h2>
+      <label>Store name</label>
+      <input type="text" id="remoteName" placeholder="drive-main" autocomplete="off">
+      <label>Account email<span class="info" tabindex="0" data-tip="Optional, but recommended: only a masked form (ad***15@gmail.com) and a hash are stored on this machine to detect when the main and backup stores are the same account. The full email is never stored or sent anywhere.">i</span></label>
+      <input type="email" id="driveEmail" placeholder="you@gmail.com" autocomplete="off">
+      <div class="row" style="margin-top:12px">
+        <button class="btn" onclick="connectDrive(false)">Connect read + write</button>
+        <button class="btn ghost" onclick="connectDrive(true)">Connect read-only</button>
+      </div>
+      <div id="connectMsg" class="msg"></div>
+      <label>Connected Drives</label>
+      <div id="remotes"><span class="hint">No Drive connected yet.</span></div>
+      <div class="notice">Sign-in may show a different app name.<span class="info" tabindex="0" data-tip="During early development the Google sign-in screen may show a different app name; that is expected. A dedicated Adam Uses AI OAuth client is planned for public release.">i</span></div>
+    </div>
+
+    <div class="card"><h2><svg class="ic"><use href="#i-send"/></svg>Telegram<span class="info" tabindex="0" data-tip="Each private channel becomes one store. Files up to 2 GB per message, 4 GB with Premium; larger files are split automatically. Use a spare account only, as a second or third copy, never your only copy. Get the API ID and API hash at my.telegram.org/apps using that spare account.">i</span></h2>
+<label>Account email<span class="info" tabindex="0" data-tip="Optional, but recommended: only a masked form (ad***15@gmail.com) and a hash are stored on this machine to detect when the main and backup stores are the same account. The full email is never stored or sent anywhere.">i</span></label>
+<input type="email" id="tgEmail" placeholder="you@gmail.com" autocomplete="off">
+<div class="row" style="margin-top:12px"><input id="tgName" placeholder="Store name, e.g. telegram-spare" style="flex:1"><input id="tgApiId" placeholder="API ID" style="flex:1"><input id="tgApiHash" placeholder="API hash" style="flex:2"><button onclick="connectTelegram()">Connect Telegram</button></div></div>
+<div class="card"><h2><svg class="ic"><use href="#i-bot"/></svg>Discord<span class="info" tabindex="0" data-tip="A private Discord channel becomes a spare copy location: files are split into 19 MiB parts, each part one message in your channel, with a manifest and SHA-256 hashes so downloads are verified. No account sign-in, just a webhook from your own private channel (Server Settings, Integrations, Webhooks).">i</span></h2>
+<div class="notice red"><b>Webhook = write key. Not encrypted.</b><span class="info" tabindex="0" data-tip="Anyone who has the webhook can post and delete messages in that channel. Only use a private channel you own, never paste the webhook into other websites, and never share it. Discord makes no storage commitment and can change limits or remove content, so this is a second or third copy only, never your only copy. Files are not encrypted in this version: only send non-sensitive data, or files you have already encrypted yourself.">i</span></div>
+<label>Store name</label>
+<input type="text" id="dcName" placeholder="discord-spare" autocomplete="off">
+<label>Webhook URL</label>
+<input type="password" id="dcWebhook" placeholder="https://discord.com/api/webhooks/…" autocomplete="off">
+
+<div class="row" style="margin-top:12px"><button onclick="connectDiscord()">Connect Discord</button></div>
+<div id="dcMsg" class="msg"></div>
+<label>Discord store</label>
+<select id="dcStore" onchange="loadDiscordFiles()"><option value="">— no Discord store connected —</option></select>
+<label>File<span class="info" tabindex="0" data-tip="Browse chooses a folder; add the file name at the end of the path.">i</span></label>
+<div class="row"><input type="text" id="dcPath" placeholder="D:\Backup\archive.zip"><button class="btn ghost narrow" onclick="openPicker('dcPath')">Browse</button></div>
+
+<div class="row" style="margin-top:12px"><button class="btn" onclick="uploadDiscord()">Upload to Discord</button><button class="btn ghost narrow" onclick="loadDiscord()">Refresh list</button></div>
+<label>Files stored on Discord</label>
+<div id="dcFiles"><span class="hint">Nothing stored yet.</span></div>
+</div>
+</div></div>
+<div id="setup-backup" class="setup-panel hidden">
+  <div class="card">
+    <h2><svg class="ic"><use href="#i-shield"/></svg>Auto backup<span class="info" tabindex="0" data-tip="First connect your main Drive read-only and a backup Drive read + write on a different Google account in Connect stores. Each profile runs on schedule: the latest copy lives in destination/current, overwritten or deleted files move to destination/versions. Sensitive files are excluded automatically.">i</span></h2>
     <div class="grid" style="margin-top:6px">
       <div><label>Profile name</label><input type="text" id="bkName" placeholder="Example: Main Drive to backup Drive"></div>
       <div><label>Schedule</label><div class="row">
@@ -313,10 +365,10 @@ code{background:#eef2f7;padding:2px 6px;border-radius:6px}
         <option value="clone">Clone 1-to-1, destination mirrors the source</option>
         <option value="copy">Additive copy, never deletes or overwrites existing files</option>
       </select><div class="small" id="bkModeHint"></div></div>
-      <div><label>Source Drive (read-only), or paste a Drive folder link</label><div class="row"><input type="text" id="bkSource" placeholder="drive-main: or https://drive.google.com/drive/folders/…"><button class="btn ghost narrow" onclick="openPicker('bkSource')">📂 Browse</button></div>
+      <div><label>Source Drive (read-only), or paste a Drive folder link</label><div class="row"><input type="text" id="bkSource" placeholder="drive-main: or https://drive.google.com/drive/folders/…"><button class="btn ghost narrow" onclick="openPicker('bkSource')">Browse</button></div>
 <div class="row" style="margin-top:8px"><select id="bkVia"><option value="">Drive used to read the link (when the source is a link)</option></select></div></div>
-      <div><label>Backup Drive folder (different account)</label><div class="row"><input type="text" id="bkDest" placeholder="drive-backup:MyBackup"><button class="btn ghost narrow" onclick="openPicker('bkDest')">📂 Browse</button></div></div>
-      <div><label>Second replica, RAID-style (leave empty for one location)</label><div class="row"><input type="text" id="bkDest2" placeholder="drive-backup-2:MyBackup or another disk"><button class="btn ghost narrow" onclick="openPicker('bkDest2')">📂 Browse</button></div>
+      <div><label>Backup Drive folder (different account)</label><div class="row"><input type="text" id="bkDest" placeholder="drive-backup:MyBackup"><button class="btn ghost narrow" onclick="openPicker('bkDest')">Browse</button></div></div>
+      <div><label>Second replica, RAID-style (leave empty for one location)</label><div class="row"><input type="text" id="bkDest2" placeholder="drive-backup-2:MyBackup or another disk"><button class="btn ghost narrow" onclick="openPicker('bkDest2')">Browse</button></div>
       <div class="hint">Writes the same data to two independent places, so losing one still leaves the other. A different account, ideally a different provider, is best.</div></div>
     </div>
     <div class="row" style="margin-top:14px"><button class="btn narrow" onclick="saveBackup()">Save profile and enable schedule</button></div>
@@ -326,8 +378,7 @@ code{background:#eef2f7;padding:2px 6px;border-radius:6px}
   </div>
 
   <div class="card">
-    <h2>Run at startup</h2>
-    <div class="hint">Start Adam Drivika in the background when you sign in, so scheduled backups run on time even if you never open the interface. If the computer is off at the scheduled time, the backup catches up later the same day once the computer is on and you have signed in.</div>
+    <h2><svg class="ic"><use href="#i-clock"/></svg>Run at startup<span class="info" tabindex="0" data-tip="Start Adam Drivika in the background when you sign in, so scheduled backups run on time even if you never open the interface. If the computer is off at the scheduled time, the backup catches up later the same day.">i</span></h2>
     <div class="row" style="margin-top:12px;align-items:center">
       <span id="autostartState" class="hint">Checking…</span>
       <button class="btn narrow" id="autostartBtn" onclick="toggleAutostart()">Enable run at startup</button>
@@ -335,10 +386,10 @@ code{background:#eef2f7;padding:2px 6px;border-radius:6px}
     <div id="autostartMsg" class="msg"></div>
   </div>
   <div class="card">
-    <h2>🔒 Backup vault (read-only)</h2>
-    <div class="hint">Mount your backup as its own separate drive that nobody can change: you and your agents can view files and copy them out, but writing, moving and deleting inside the vault are blocked. The scheduled backup itself still writes to the backup store as usual; only the vault drive is read-only.</div>
+    <h2><svg class="ic"><use href="#i-lock"/></svg>Backup vault</h2>
+    <div class="hint">Read-only. View and copy out only.<span class="info" tabindex="0" data-tip="Mount your backup as its own separate drive that nobody can change: you and your agents can view files and copy them out, but writing, moving and deleting inside the vault are blocked. The scheduled backup itself still writes to the backup store as usual; only the vault drive is read-only.">i</span></div>
     <div class="grid" style="margin-top:6px">
-      <div><label>Backup store or folder to protect</label><div class="row"><input type="text" id="vaultSource" placeholder="drive-backup:MyBackup"><button class="btn ghost narrow" onclick="openPicker('vaultSource')">📂 Browse</button></div></div>
+      <div><label>Backup store or folder to protect</label><div class="row"><input type="text" id="vaultSource" placeholder="drive-backup:MyBackup"><button class="btn ghost narrow" onclick="openPicker('vaultSource')">Browse</button></div></div>
       <div><label>Vault drive (Windows letter, or folder on Linux/macOS)</label><input type="text" id="vaultTarget" placeholder="Y:"></div>
     </div>
     <div class="row" style="margin-top:14px">
@@ -348,11 +399,40 @@ code{background:#eef2f7;padding:2px 6px;border-radius:6px}
     </div>
     <div id="vaultMsg" class="msg"></div>
   </div>
-</section>
-<section id="tab-agent" class="hidden">
+</div>
+<div id="setup-size" class="setup-panel hidden">
   <div class="card">
-    <h2>Agent API + MCP for AI agents</h2>
-    <div class="hint">Agents on this computer connect over MCP or the local HTTP API. By default an agent is locked out: it can only touch folders and remotes listed in <code>agent-policy.json</code>; write, delete and mirror sync are separate switches, all off by default. Every agent action is written to <code>logs/agent-audit.log</code>.</div>
+    <h2><svg class="ic"><use href="#i-drive"/></svg>Storage<span class="info" tabindex="0" data-tip="Figures come directly from each provider. Free space in one store cannot be used by another, and data replicated to two places uses space in both.">i</span></h2>
+    <div class="row" style="margin-top:12px"><button class="btn narrow" onclick="loadCapacity()">Refresh capacity</button></div>
+    <div id="capacityBox" style="margin-top:12px"></div>
+  </div>
+  <div class="card">
+    <h2>Inspect folder<span class="info" tabindex="0" data-tip="Enter a folder on this computer, for example C:\Users, or a Drive path like drive-main:Video. Bigger tiles use more space. This view only inspects and opens folders; there is no one-click delete, to avoid data loss.">i</span></h2>
+    <div class="row" style="margin-top:14px">
+      <input type="text" id="scanPath" placeholder="C:\Users  or  drive-main:Video">
+      <button class="btn narrow" onclick="scanSize()">Inspect</button>
+      <button class="btn ghost narrow" onclick="openPath(document.getElementById('scanPath').value)">Open folder</button>
+    </div>
+    <div id="scanMsg" class="msg"></div>
+    <div id="scanAbout" class="notice hidden"></div>
+    <div id="treemap" class="treemap"></div>
+    <div id="scanTable"></div>
+  </div>
+</div>
+<div id="setup-software" class="setup-panel hidden">
+  <div class="card">
+    <h2><svg class="ic"><use href="#i-layers"/></svg>Software<span class="info" tabindex="0" data-tip="Read from the Registry and sorted by the size each installer declared. These figures can differ from the real space used on disk.">i</span></h2>
+    <div class="row" style="margin-top:14px">
+      <input type="text" id="softSearch" placeholder="Search software…" oninput="renderSoftware()">
+      <button class="btn narrow" onclick="loadSoftware()">Load list</button>
+    </div>
+    <div id="softMsg" class="msg"></div>
+    <div id="softTable"></div>
+  </div>
+</div>
+<div id="setup-agent" class="setup-panel hidden">
+  <div class="card">
+    <h2><svg class="ic"><use href="#i-bot"/></svg>Agent / MCP<span class="info" tabindex="0" data-tip="Agents on this computer connect over MCP or the local HTTP API. By default an agent is locked out: it can only touch folders and remotes listed in agent-policy.json; write, delete and mirror sync are separate switches, all off by default. Every agent action is written to logs/agent-audit.log.">i</span></h2>
     <div id="agentInfo" class="notice">Loading policy…</div>
     <label>1. Grant access in agent-policy.json</label>
     <pre>{
@@ -373,33 +453,24 @@ args = ["mcp"]</pre>
     <pre>POST http://127.0.0.1:18766/agent/tool
 Header: X-Agent-Token: &lt;token from agent-token.txt&gt;
 Body: {"tool":"ats_list_files","arguments":{"path":"drive-main:Video"}}</pre>
-    <div class="notice red"><b>Never expose this port to the Internet and never share agent-token.txt.</b> Agents on other machines connect only over your own Tailscale/VPN when you enable it, and stay limited by the policy.</div>
+    <div class="notice red"><b>Never expose this port. Never share the token.</b><span class="info" tabindex="0" data-tip="Agents on other machines connect only over your own Tailscale/VPN when you enable it, and stay limited by the policy.">i</span></div>
     <div class="row" style="margin-top:14px"><button class="btn ghost narrow" onclick="loadAgentInfo()">Reload policy</button></div>
   </div>
-</section>
-<div id="xpMenu" class="hidden" style="position:fixed;z-index:60;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px #101b3133;padding:6px;min-width:220px"></div>
-<div id="pickerModal" style="position:fixed;inset:0;background:#101b3188;z-index:50;display:none;place-items:center;padding:18px">
-  <div style="background:#fff;border-radius:16px;max-width:720px;width:100%;max-height:86vh;display:flex;flex-direction:column;overflow:hidden">
-    <div style="padding:16px 18px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center">
-      <b style="flex:1">Choose a folder</b>
-      <button class="btn ghost narrow" onclick="pickerGo('')">⌂ Virtual root</button>
-      <button class="btn ghost narrow" onclick="pickerUp()">↑ Up one level</button>
-      <button class="btn ghost narrow" onclick="closePicker()">Close</button>
-    </div>
-    <div id="pickerCrumb" class="hint" style="padding:10px 18px 0"></div>
-    <div id="pickerList" style="overflow:auto;padding:10px 18px;min-height:260px"></div>
-    <div style="padding:14px 18px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:center">
-      <span class="hint" id="pickerCurrent" style="flex:1;word-break:break-all"></span>
-      <button class="btn narrow" onclick="pickerChoose()">Choose this folder</button>
-    </div>
+</div>
+<div id="setup-about" class="setup-panel hidden">
+  <div class="card">
+    <h2>Adam Drivika</h2>
+    <div class="hint">One drive for all your storage.</div>
+    <p>Adam Drivika is a free desktop app by <b>Adam Uses AI</b> that brings your own storage together in one virtual drive: Google Drive accounts, local disks, NAS and other clouds, with scheduled backup, replication to a second location, and controlled access for AI agents. Your files stay in your own accounts. We never host your data and never see your passwords.</p>
+    <p><b>Adam Drivika is made by Adam Uses AI</b><br>Learn with discernment · Work with purpose<br>Website: <a href="https://adamusesai.com" target="_blank" rel="noopener">adamusesai.com</a> · Email: <a href="mailto:hello@adamusesai.com">hello@adamusesai.com</a></p>
+    <div class="row" style="margin:14px 0"><button class="btn narrow" onclick="openGuide(0)">Open setup guide</button></div>
+    <p class="hint">Version __VERSION__ · Free for personal and business use under the MIT License. Third-party components keep their own licenses, included in the package.</p>
   </div>
 </div>
+</section>
 </main>
 
-<footer>
-  <b>Google's real limit:</b> uploads and copies are capped at 750 GB per account per 24 hours, including server-side Drive-to-Drive copies. No legitimate tool can exceed this cap.<br>
-  <b>Copy</b> never deletes the destination. <b>Snapshot backup</b> writes the latest copy to <code>destination/current</code> and moves overwritten or deleted files to <code>destination/versions/timestamp</code>. <b>Mirror sync</b> deletes extra files at the destination; always dry-run first.
-</footer>
+<footer>Google limit: 750 GB per account per 24 hours.<span class="info" tabindex="0" data-tip="Uploads and copies are capped at 750 GB per account per 24 hours, including server-side Drive-to-Drive copies. Copy never deletes the destination. Snapshot writes the latest copy to destination/current and older versions to destination/versions. Mirror sync deletes extra files at the destination; always dry-run first.">i</span></footer>
 
 <script>
 const TOKEN="__TOKEN__";
@@ -409,8 +480,11 @@ function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&l
 function fmt(n){n=Number(n||0);const u=["B","KB","MB","GB","TB"];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return n.toFixed(n>=100?0:n>=10?1:2)+" "+u[i]}
 async function api(path,opts={}){opts.headers=Object.assign({"X-Adam-Token":TOKEN,"Content-Type":"application/json"},opts.headers||{});const r=await fetch(path,opts);const j=await r.json().catch(()=>({ok:false,error:"Unreadable response"}));if(!r.ok||j.ok===false)throw new Error(j.error||("Error "+r.status));return j}
 function setMsg(id,text,ok){const e=$(id);e.textContent=text||"";e.className="msg "+(ok?"ok":"err")}
-document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.remove("active"));b.classList.add("active");["thispc","transfer","size","software","about","explorer","backup","agent"].forEach(t=>$("tab-"+t).classList.toggle("hidden",t!==b.dataset.tab));if(b.dataset.tab==="thispc")loadThisPc()});
-function modeText(){const m=$("mode").value;const box=$("modeNote");if(m==="copy"){box.className="notice green";box.innerHTML="<b>Safe copy:</b> only adds or updates files at the destination, deletes nothing. Good for downloading a Drive folder or copying to another Drive."}else if(m==="snapshot"){box.className="notice";box.innerHTML="<b>Snapshot backup:</b> the destination must be its own folder, for example <code>drive-backup:MyBackup</code>. The latest copy lives in <code>current</code>, older versions in <code>versions</code>."}else{box.className="notice red";box.innerHTML="<b>Mirror sync is destructive:</b> files at the destination that the source no longer has will be deleted. Always <b>dry-run</b> and read the log first."}}
+function showTab(tab){document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===tab));["thispc","explorer","transfer","setup"].forEach(t=>$("tab-"+t).classList.toggle("hidden",t!==tab));if(tab==="thispc")loadThisPc()}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+function showSetup(panel,btn){document.querySelectorAll(".setup-panel").forEach(x=>x.classList.toggle("hidden",x.id!==panel));document.querySelectorAll(".setup-sub button").forEach(x=>x.classList.toggle("active",btn?x===btn:x.dataset.panel===panel))}
+function gotoSetup(panel){showTab("setup");showSetup(panel)}
+function modeText(){const m=$("mode").value;const box=$("modeNote");if(m==="copy"){box.className="notice green";box.innerHTML="<b>Safe copy:</b> adds and updates only, deletes nothing."}else if(m==="snapshot"){box.className="notice";box.innerHTML="<b>Snapshot:</b> latest in <code>current</code>, older versions kept."}else{box.className="notice red";box.innerHTML="<b>Mirror sync deletes</b> extra files at the destination. Dry-run first."}}
 $("mode").onchange=modeText;modeText();
 async function loadStatus(){try{const s=await api("/api/status");remotes=s.remotes||[];const bv=$("bkVia");if(bv)bv.innerHTML='<option value="">Drive used to read the link (when the source is a link)</option>'+remotes.map(r=>'<option value="'+esc(r)+'">'+esc(r)+'</option>').join("");$("statusBox").innerHTML="<b>Ready</b><br>"+(s.remotes?s.remotes.length:0)+" stores connected";
 $("remotes").innerHTML=remotes.length?remotes.map(r=>`<span class="chip">${esc(r)}: <button onclick="fillPath('source','${esc(r)}:')">as source</button><button onclick="fillPath('dest','${esc(r)}:')">as destination</button></span>`).join(""):'<span class="hint">No Drive connected yet.</span>';
@@ -419,6 +493,24 @@ const via=$("viaRemote");const old=via.value;via.innerHTML='<option value="">—
 function fillPath(id,val){$(id).value=val;$(id).focus()}
 async function connectTelegram(confirmDuplicate){try{const r=await api("/api/connect-telegram",{method:"POST",body:JSON.stringify({name:$("tgName").value,api_id:$("tgApiId").value,api_hash:$("tgApiHash").value,email:$("tgEmail").value.trim(),confirm_duplicate:!!confirmDuplicate})});alert(r.message||"Telegram connection window opened.");loadAccounts()}catch(e){if(!confirmDuplicate&&duplicateConfirmRetry(e)){connectTelegram(true);return}alert(e.message.replace(/^DUPLICATE_ACCOUNT:\S+$/,"This is the same account as an existing store. A backup on the same account does not protect you if the account is locked."))}}
 async function connectDrive(readonly,confirmDuplicate){const name=$("remoteName").value.trim();if(!name){setMsg("connectMsg","Name the Drive first, for example drive-main.");return}try{const r=await api("/api/connect",{method:"POST",body:JSON.stringify({name,readonly,email:$("driveEmail").value.trim(),confirm_duplicate:!!confirmDuplicate})});setMsg("connectMsg",r.message,true);loadAccounts()}catch(e){if(!confirmDuplicate&&duplicateConfirmRetry(e)){connectDrive(readonly,true);return}setMsg("connectMsg",e.message.replace(/^DUPLICATE_ACCOUNT:\S+$/,"This is the same account as an existing store. A backup on the same account does not protect you if the account is locked."))}}
+
+async function connectDiscord(){try{const r=await api("/api/connect-discord",{method:"POST",body:JSON.stringify({name:$("dcName").value,webhook:$("dcWebhook").value})});$("dcWebhook").value="";setMsg("dcMsg",r.message,true);loadDiscord()}catch(e){setMsg("dcMsg",e.message)}}
+async function loadDiscord(){try{const r=await api("/api/discord/stores");const sel=$("dcStore");const old=sel.value;
+sel.innerHTML=(r.stores||[]).length?r.stores.map(a=>'<option value="'+esc(a.name)+'">'+esc(a.name)+' · webhook '+esc(a.webhook_masked)+'</option>').join(""):'<option value="">— no Discord store connected —</option>';
+if((r.stores||[]).some(a=>a.name===old))sel.value=old;loadDiscordFiles()}catch(e){setMsg("dcMsg",e.message)}}
+async function loadDiscordFiles(){const store=$("dcStore").value;try{const r=await api("/api/discord/files?store="+encodeURIComponent(store));
+$("dcFiles").innerHTML=(r.files||[]).length?r.files.map(f=>'<div class="queue-item"><div><b>'+esc(f.name)+'</b><br><span class="hint">'+fmt(f.size)+' · '+f.parts+' part(s) · '+esc(f.uploaded_at)+' · store '+esc(f.store)+'</span></div><button class="btn ghost narrow" onclick="downloadDiscord(\''+esc(f.name).replace(/'/g,"\\'")+'\')">Download</button></div>').join(""):'<span class="hint">Nothing stored yet.</span>'}catch(e){setMsg("dcMsg",e.message)}}
+async function uploadDiscord(){const store=$("dcStore").value,path=$("dcPath").value.trim();
+if(!store){setMsg("dcMsg","Connect a Discord store first.");return}
+if(!path){setMsg("dcMsg","Enter the local file path to upload.");return}
+setMsg("dcMsg","Uploading in 19 MiB parts… large files take a while, keep this page open.",true);
+try{const r=await api("/api/discord/upload",{method:"POST",body:JSON.stringify({store,path})});setMsg("dcMsg",r.message,true);loadDiscordFiles()}catch(e){setMsg("dcMsg",e.message)}}
+async function downloadDiscord(name){const store=$("dcStore").value;
+const dest=prompt("Destination folder for "+name+" (the file is verified against its SHA-256 before it is placed there):","");
+if(dest===null)return;
+if(!dest.trim()){setMsg("dcMsg","Enter a destination folder.");return}
+setMsg("dcMsg","Downloading "+name+" part by part and verifying…",true);
+try{const r=await api("/api/discord/download",{method:"POST",body:JSON.stringify({store,name,dest:dest.trim()})});setMsg("dcMsg",r.message,true)}catch(e){setMsg("dcMsg",e.message)}}
 function speedPreset(){$("transfers").value={fast:8,gentle:2,balanced:4}[$("speed").value]||4}
 function addJob(){const job={source:$("source").value.trim(),dest:$("dest").value.trim(),via_remote:$("viaRemote").value,mode:$("mode").value,transfers:Number($("transfers").value||4),speed:$("speed").value,checksum:$("checksum").checked,exclude_secrets:$("excludeSecrets").checked,dry_run:false};
 if(!job.source||!job.dest){setMsg("addMsg","Source or destination is missing.");return}
@@ -454,7 +546,7 @@ async function toggleAutostart(){try{const r=await api("/api/autostart",{method:
 async function loadVault(){try{vaultInfo=await api("/api/vault/status");
 if(vaultInfo.source&&!$("vaultSource").value)$("vaultSource").value=vaultInfo.source;
 if(vaultInfo.target&&!$("vaultTarget").value)$("vaultTarget").value=vaultInfo.target;
-$("vaultState").textContent=vaultInfo.mounted?("🔒 Vault mounted read-only at "+vaultInfo.target+" ("+vaultInfo.source+")"):(vaultInfo.source?"Vault not mounted.":"No vault configured yet.");
+$("vaultState").textContent=vaultInfo.mounted?("Vault mounted read-only at "+vaultInfo.target+" ("+vaultInfo.source+")"):(vaultInfo.source?"Vault not mounted.":"No vault configured yet.");
 updateVaultBanner();renderSafety()}catch(e){$("vaultState").textContent=e.message}}
 async function mountVault(){if(!sameAccountConfirm($("vaultSource").value,""))return;try{const r=await api("/api/vault/mount",{method:"POST",body:JSON.stringify({source:$("vaultSource").value.trim(),target:$("vaultTarget").value.trim()})});setMsg("vaultMsg",r.message,true);loadVault();loadThisPc()}catch(e){setMsg("vaultMsg",e.message)}}
 async function stopVault(){try{const r=await api("/api/vault/stop",{method:"POST",body:"{}"});setMsg("vaultMsg",r.message,true);loadVault();loadThisPc()}catch(e){setMsg("vaultMsg",e.message)}}
@@ -463,6 +555,43 @@ function inVault(path){const p=normVaultPath(path);if(!p)return false;
 return [vaultInfo.source,vaultInfo.target].some(b=>{b=normVaultPath(b);return b&&(p===b||p.startsWith(b+"/")||(/^[a-z]:$/.test(b)&&p.startsWith(b)))})}
 function updateVaultBanner(){const b=$("vaultBanner");if(b)b.classList.toggle("hidden",!inVault(exploreCurrent))}
 
+
+
+const GUIDE=[
+ {title:"Connect your main store",art:`<svg viewBox="0 0 640 190" role="img"><g><path d="M90 98h84a24 24 0 0 0 4-47 38 38 0 0 0-72-8A27 27 0 0 0 90 98z" fill="#fff" stroke="#101b31" stroke-width="3"/><text x="132" y="124" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">Google Drive</text></g><path d="M230 80H330" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><path d="M318 72l12 8-12 8" fill="none" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><g><rect x="360" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="435" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M401 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="435" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">drive-main</text></g><g><circle cx="80" cy="35" r="13" fill="#f2a900"/><text x="80" y="40" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">1</text></g><g><circle cx="385" cy="40" r="13" fill="#f2a900"/><text x="385" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">2</text></g></svg>`,
+  lines:["Setup → Connect stores → Google Drive.","Name it <b>drive-main</b>, sign in on Google page.","Read + write, or read-only if you prefer."],
+  action:"Connect a Drive",go:()=>gotoSetup("setup-connect")},
+ {title:"Backup store, different account",art:`<svg viewBox="0 0 640 190" role="img"><g><rect x="40" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="115" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M81 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="115" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">drive-main</text><text x="115" y="139" text-anchor="middle" font-size="12" fill="#66738c">ad***15@gmail.com</text></g><path d="M215 80H300" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><path d="M288 72l12 8-12 8" fill="none" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><g><rect x="330" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="405" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M371 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="405" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">drive-backup</text><text x="405" y="139" text-anchor="middle" font-size="12" fill="#66738c">ba***99@outlook.com</text></g><g><path d="M565 45l34 12v28c0 22-15 36-34 44C546 121 531 107 531 85V57z" fill="#fff8e8" stroke="#f2a900" stroke-width="4"/><path d="M551 87l10 10 20-22" fill="none" stroke="#137a4a" stroke-width="5" stroke-linecap="round"/></g><g><circle cx="65" cy="40" r="13" fill="#f2a900"/><text x="65" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">1</text></g><g><circle cx="355" cy="40" r="13" fill="#f2a900"/><text x="355" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">2</text></g><g><circle cx="565" cy="35" r="13" fill="#f2a900"/><text x="565" y="40" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">3</text></g></svg>`,
+  lines:["Connect a second Drive on a <b>different Google account</b>.","Declare both emails — shown masked, e.g. ad***15@gmail.com.","Same account = both copies at risk. The app warns you."],
+  action:"Connect backup store",go:()=>gotoSetup("setup-connect")},
+ {title:"Mount your drives",art:`<svg viewBox="0 0 640 190" role="img"><g><rect x="50" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="125" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M91 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="125" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">X:</text><text x="125" y="139" text-anchor="middle" font-size="12" fill="#66738c">main drive</text></g><g><rect x="255" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="330" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M296 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="330" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">Y:</text><text x="330" y="139" text-anchor="middle" font-size="12" fill="#66738c">read-only vault</text></g><g><path d="M520 45l34 12v28c0 22-15 36-34 44C501 121 486 107 486 85V57z" fill="#fff8e8" stroke="#f2a900" stroke-width="4"/><path d="M506 87l10 10 20-22" fill="none" stroke="#137a4a" stroke-width="5" stroke-linecap="round"/></g><g><circle cx="75" cy="40" r="13" fill="#f2a900"/><text x="75" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">1</text></g><g><circle cx="280" cy="40" r="13" fill="#f2a900"/><text x="280" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">2</text></g><g><circle cx="520" cy="35" r="13" fill="#f2a900"/><text x="520" y="40" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">3</text></g></svg>`,
+  lines:["<b>X:</b> main drive — every store in one place (File Explorer → Virtual drive).","<b>Y:</b> backup vault — read-only, nobody can change it.","Windows needs the free WinFsp driver once."],
+  action:"Set up vault",go:()=>gotoSetup("setup-backup")},
+ {title:"Schedule backup",art:`<svg viewBox="0 0 640 190" role="img"><g><rect x="70" y="40" width="120" height="104" rx="12" fill="#fff" stroke="#dbe2ee"/><rect x="70" y="40" width="120" height="28" rx="12" fill="#101b31"/><circle cx="130" cy="106" r="24" fill="none" stroke="#f2a900" stroke-width="5"/><path d="M130 92v14l10 6" stroke="#101b31" stroke-width="4" fill="none" stroke-linecap="round"/></g><path d="M230 90H330" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><path d="M318 82l12 8-12 8" fill="none" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><g><rect x="370" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="445" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M411 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="445" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">drive-backup</text><text x="445" y="139" text-anchor="middle" font-size="12" fill="#66738c">snapshot</text></g><g><circle cx="95" cy="35" r="13" fill="#f2a900"/><text x="95" y="40" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">1</text></g><g><circle cx="395" cy="40" r="13" fill="#f2a900"/><text x="395" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">2</text></g></svg>`,
+  lines:["Setup → Backup: source, destination, day and time.","Turn on <b>Run at startup</b> — backups run in the background.","Snapshot keeps older versions. Restore-test weekly."],
+  action:"Schedule backup",go:()=>gotoSetup("setup-backup")},
+ {title:"You are protected",art:`<svg viewBox="0 0 640 190" role="img"><g><path d="M120 35l34 12v28c0 22-15 36-34 44C101 111 86 97 86 75V47z" fill="#fff8e8" stroke="#f2a900" stroke-width="4"/><path d="M106 77l10 10 20-22" fill="none" stroke="#137a4a" stroke-width="5" stroke-linecap="round"/></g><g><rect x="300" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="375" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M341 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="375" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">Y:</text><text x="375" y="139" text-anchor="middle" font-size="12" fill="#66738c">copy out</text></g><path d="M475 80H545" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><path d="M533 72l12 8-12 8" fill="none" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><g><circle cx="120" cy="30" r="13" fill="#f2a900"/><text x="120" y="35" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">1</text></g><g><circle cx="325" cy="40" r="13" fill="#f2a900"/><text x="325" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">2</text></g></svg>`,
+  lines:["This PC checklist turns green, step by step.","Restore: copy files out of <b>Y:</b> — the vault itself never changes.","One account locked or one disk dead: the other copy remains."],
+  action:"View checklist",go:()=>showTab("thispc")}
+];
+let guideStep=0;
+function renderGuide(){const g=GUIDE[guideStep];
+$("guideStepLabel").textContent="Step "+(guideStep+1)+" of 5";
+$("guideDots").querySelectorAll("i").forEach((d,i)=>d.classList.toggle("on",i<=guideStep));
+$("guideTitle").textContent=g.title;$("guideArt").innerHTML=g.art;
+$("guideLines").innerHTML=g.lines.map(l=>"<li>"+l+"</li>").join("");
+$("guideBack").disabled=guideStep===0;
+$("guideNext").textContent=guideStep===4?"Finish":"Next";
+$("guideAction").textContent=g.action}
+function openGuide(step){guideStep=step||0;$("guideModal").style.display="grid";renderGuide()}
+function closeGuide(){$("guideModal").style.display="none";try{localStorage.setItem("drivika-guide-seen","1")}catch(e){}}
+function guideMove(d){if(guideStep===4&&d>0){closeGuide();showTab("thispc");return}
+guideStep=Math.min(4,Math.max(0,guideStep+d));renderGuide()}
+function guideDoAction(){const g=GUIDE[guideStep];closeGuide();g.go()}
+async function maybeShowGuide(){let seen=false;try{seen=localStorage.getItem("drivika-guide-seen")==="1"}catch(e){}
+if(seen)return;
+try{const r=await api("/api/status");const dc=await api("/api/discord/stores").catch(()=>({stores:[]}));
+if(!(r.remotes||[]).length&&!(dc.stores||[]).length)openGuide(0)}catch(e){}}
 
 let safetyDismissed=false;
 function remoteNameOf(path){const m=/^([A-Za-z][A-Za-z0-9_-]*):/.exec((path||"").trim());return m&&m[1].length>1?m[1]:""}
@@ -483,20 +612,21 @@ function safetyStatus(){
   const sameAccount=(!!vaultRemote&&!!main&&vaultRemote===main&&list.length<2)||sameEmail;
   return {mainDone:list.length>=1,backupDone,backupUnverified,sameEmail,vaultDone:!!vaultInfo.mounted,sameAccount,main,backup,vaultRemote};
 }
-function gotoTab(tab){document.querySelector('nav button[data-tab="'+tab+'"]').click()}
+function gotoTab(tab){const setupMap={connect:"setup-connect",backup:"setup-backup",size:"setup-size",software:"setup-software",agent:"setup-agent",about:"setup-about"};
+if(setupMap[tab]){gotoSetup(setupMap[tab]);return}showTab(tab)}
 function dismissSafetyBanner(){safetyDismissed=true;$("safetyBanner").classList.add("hidden")}
 function renderSafety(){
   const st=safetyStatus();const done=[st.mainDone,st.backupDone,st.vaultDone].filter(Boolean).length;
-  const step=(ok,label,btn)=>'<div class="row" style="align-items:center;padding:8px 0;border-bottom:1px solid var(--line)"><span style="font-size:20px;flex:0 0 auto">'+(ok?"✅":"⬜")+'</span><span style="flex:1;text-align:left">'+label+'</span>'+(ok?"":btn)+'</div>';
+  const step=(ok,label,btn)=>'<div class="row" style="align-items:center;padding:8px 0;border-bottom:1px solid var(--line)"><span style="flex:0 0 auto;color:'+(ok?"var(--ok)":"var(--muted)")+'"><svg class="ic"><use href="#i-'+(ok?"check":"circle")+'"/></svg></span><span style="flex:1;text-align:left">'+label+'</span>'+(ok?"":btn)+'</div>';
   $("safetySteps").innerHTML=
-    step(st.mainDone,"Connect a main store",'<button class="btn narrow" onclick="gotoTab(\'transfer\')">Connect a Drive</button>')
-    +step(st.backupDone,"Connect a backup store on a different account",'<button class="btn narrow" onclick="gotoTab(\'transfer\')">Connect backup store</button>')
-    +step(st.vaultDone,"Mount the read-only backup vault",'<button class="btn narrow" onclick="gotoTab(\'backup\')">Set up vault</button>');
+    step(st.mainDone,"Main store",'<button class="btn narrow" onclick="gotoTab(\'connect\')">Connect</button>')
+    +step(st.backupDone,"Backup store, different account",'<button class="btn narrow" onclick="gotoTab(\'connect\')">Connect</button>')
+    +step(st.vaultDone,"Read-only vault",'<button class="btn narrow" onclick="gotoTab(\'backup\')">Set up</button>');
   $("safetyCount").textContent=done+"/3";
-  $("safetyState").innerHTML=done===3?"<b>Protected: main drive + read-only backup vault</b>":"<b>Not protected yet</b> — finish the three steps so one locked account cannot take both copies.";
+  $("safetyState").innerHTML=done===3?"<b>Protected</b>":"<b>Not protected yet</b>";
   const warn=$("safetyWarn");
-  if(st.sameAccount){warn.classList.remove("hidden");warn.style.background="#fdecea";warn.style.borderColor="#e8a49a";warn.textContent="Your backup is on the same account as your main store. If that account is locked or compromised, both copies are at risk. Connect a backup store on a different account."}
-  else if(st.backupUnverified){warn.classList.remove("hidden");warn.style.background="#fff4d6";warn.style.borderColor="#e8c96a";warn.textContent="A backup store is connected, but the account emails are not both declared, so the app cannot verify they are different accounts yet. Declare both emails in Connected accounts below."}
+  if(st.sameAccount){warn.classList.remove("hidden");warn.style.background="#fdecea";warn.style.borderColor="#e8a49a";warn.textContent="Same account for main and backup — both copies at risk. Use a different account."}
+  else if(st.backupUnverified){warn.classList.remove("hidden");warn.style.background="#fff4d6";warn.style.borderColor="#e8c96a";warn.textContent="Declare both account emails below to verify they differ."}
   else warn.classList.add("hidden");
   $("safetyBanner").classList.toggle("hidden",done===3||safetyDismissed);
 }
@@ -513,7 +643,7 @@ function pcCard(icon,name,path,total,used,free){
     +'<div class="pc-free">'+fmtSize(free)+' free of '+fmtSize(total)+'</div>'
     :'<div class="pc-free">Capacity not reported by provider</div>';
   return '<div class="pc-card" onclick="openDriveCard(\''+esc(path).replace(/'/g,"\\'")+'\')">'
-    +'<div class="pc-head"><div class="pc-icon">'+icon+'</div><div><div class="pc-name">'+esc(name)+'</div>'
+    +'<div class="pc-head"><div class="pc-icon"><svg class="ic"><use href="#i-'+icon+'"/></svg></div><div><div class="pc-name">'+esc(name)+'</div>'
     +'<div class="pc-path">'+esc(path)+'</div></div></div>'+bar+'</div>';
 }
 
@@ -525,7 +655,7 @@ async function loadAccounts(){
 function accountOf(name){return accounts.find(a=>a.name.toLowerCase()===(name||"").toLowerCase())||null}
 function renderAccounts(){
   const box=$("accountsBox");if(!box)return;
-  if(!accounts.length){box.innerHTML='<div class="hint">No store connected yet. Connect a Drive in the Transfer tab, then declare its account email here.</div>';return}
+  if(!accounts.length){box.innerHTML='<div class="hint">No store yet. Connect one in Setup, then declare its email here.</div>';return}
   const roleLabel=r=>r==="main"?"Main":r==="backup"?"Backup":"—";
   box.innerHTML='<div class="row" style="font-weight:700;padding:6px 0;border-bottom:1px solid var(--line)"><span style="flex:1">Store</span><span style="flex:1">Account email</span><span style="flex:0 0 90px">Role</span><span style="flex:1">Check</span></div>'
     +accounts.map(a=>{
@@ -563,31 +693,31 @@ async function loadThisPc(){
       h+=local.map(d=>{
         const letter=/^[A-Za-z]:$/.test(d.name)?d.name:null;
         const name=letter?((d.label?d.label:"Local Disk")+" ("+letter+")"):d.name;
-        return pcCard("💽",name,d.path,d.total,d.used,d.free);
+        return pcCard("drive",name,d.path,d.total,d.used,d.free);
       }).join("");
     }else{
-      h+=(src.drives||[]).map(d=>pcCard("💽",d,d,-1,-1,-1)).join("");
+      h+=(src.drives||[]).map(d=>pcCard("drive",d,d,-1,-1,-1)).join("");
     }
     h+=(cap.stores||[]).map(st=>{
-      const icon=st.name==="adam-virtual"?"🗄️":/telegram/i.test(st.name)?"✈️":"☁️";
+      const icon=st.name==="adam-virtual"?"layers":/telegram/i.test(st.name)?"send":/discord/i.test(st.name)?"bot":"cloud";
       const name=st.name==="adam-virtual"?"Combined virtual drive":st.name;
       return pcCard(icon,name,st.name+":",st.total,st.used,st.free);
     }).join("");
     try{const v=await api("/api/vault/status");vaultInfo=v;
-      if(v.mounted)h+='<div class="pc-card" onclick="openDriveCard(\''+esc(v.target).replace(/'/g,"\\'")+'\')"><div class="pc-head"><div class="pc-icon">🔒</div><div><div class="pc-name">Backup vault <span class="badge">Read-only</span></div><div class="pc-path">'+esc(v.target)+' · '+esc(v.source)+'</div></div></div><div class="pc-free">View and copy out only — writing is blocked</div></div>';
+      if(v.mounted)h+='<div class="pc-card" onclick="openDriveCard(\''+esc(v.target).replace(/'/g,"\\'")+'\')"><div class="pc-head"><div class="pc-icon"><svg class="ic"><use href="#i-lock"/></svg></div><div><div class="pc-name">Backup vault <span class="badge">Read-only</span></div><div class="pc-path">'+esc(v.target)+' · '+esc(v.source)+'</div></div></div><div class="pc-free">View and copy out only — writing is blocked</div></div>';
     }catch(e){}
-    grid.innerHTML=h||'<div class="hint">No drives found yet. Connect a Drive in the Transfer tab.</div>';
+    grid.innerHTML=h||'<div class="hint">No drives yet. Connect a store in Setup.</div>';
   }catch(e){grid.innerHTML='<div class="hint">'+esc(e.message)+'</div>'}
 }
 function openDriveCard(path){
-  document.querySelector('nav button[data-tab="explorer"]').click();
+  showTab("explorer");
   exploreGo(path);
 }
 async function loadCapacity(){try{const r=await api("/api/capacity");
 const bar=(u,t)=>t>0?'<div style="height:10px;background:#eee3cb;border-radius:99px;overflow:hidden"><div style="height:100%;width:'+Math.min(100,u/t*100)+'%;background:var(--amber)"></div></div>':"";
 let h='<div class="notice green">Measured stores total: <b>'+fmtSize(r.total)+'</b> · used <b>'+fmtSize(r.used)+'</b> · free <b>'+fmtSize(r.free)+'</b></div>'+bar(r.used,r.total);
 h+=(r.stores||[]).map(s=>'<div style="padding:12px 0;border-bottom:1px solid var(--line)"><b>'+esc(s.name)+'</b><div class="hint">'+(s.total>0?("Used "+fmtSize(s.used)+" / "+fmtSize(s.total)+" · free "+fmtSize(s.free)+(s.trashed>0?" · trash "+fmtSize(s.trashed):"")):"Capacity not reported by provider, e.g. a Telegram store")+'</div>'+bar(s.used,s.total)+'</div>').join("");
-if(!(r.stores||[]).length)h+='<div class="hint" style="padding:10px 0">No store connected yet. Connect a Drive in the Transfer tab first.</div>';
+if(!(r.stores||[]).length)h+='<div class="hint" style="padding:10px 0">No store yet. Connect one in Setup first.</div>';
 $("capacityBox").innerHTML=h}catch(e){$("capacityBox").innerHTML='<div class="hint">'+esc(e.message)+'</div>'}}
 async function scanSize(){const path=$("scanPath").value.trim();if(!path){setMsg("scanMsg","Enter a path first.");return}
 setMsg("scanMsg","Inspecting; large folders can take a few minutes…",true);$("treemap").innerHTML="";$("scanTable").innerHTML="";
@@ -611,22 +741,22 @@ $("codexCfg").textContent='[mcp_servers.adam-drivika]\ncommand = "'+exe.replace(
 }catch(e){$("agentInfo").textContent=e.message}}
 let exploreItems=[],exploreCurrent="",exploreSources={drives:[],remotes:[]};
 function fmtSize(n){if(n<0)return "";const u=["B","KB","MB","GB","TB"];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+" "+u[i]}
-function fileIcon(name,isDir){if(isDir)return "📁";const e=name.split(".").pop().toLowerCase();
-if(["png","jpg","jpeg","gif","webp","svg","bmp"].includes(e))return "🖼️";
-if(["mp4","webm","mov","mkv","m4v"].includes(e))return "🎬";
-if(["mp3","wav","ogg","m4a","flac"].includes(e))return "🎵";
-if(e==="pdf")return "📕";if(["zip","rar","7z"].includes(e))return "🗜️";
-if(["txt","md","log","csv","json","srt"].includes(e))return "📄";return "📦"}
+function fileIcon(name,isDir){const ic=n=>'<svg class="ic"><use href="#i-'+n+'"/></svg>';if(isDir)return ic("folder");const e=name.split(".").pop().toLowerCase();
+if(["png","jpg","jpeg","gif","webp","svg","bmp"].includes(e))return ic("image");
+if(["mp4","webm","mov","mkv","m4v"].includes(e))return ic("video");
+if(["mp3","wav","ogg","m4a","flac"].includes(e))return ic("music");
+if(["zip","rar","7z"].includes(e))return ic("archive");
+return ic("doc")}
 
 let xpView="grid",xpHistory=[],xpSelected="";
 function toggleVirtualPanel(){$("virtualPanel").classList.toggle("hidden")}
 function setXpView(v){xpView=v;$("xpViewGrid").classList.toggle("on",v==="grid");$("xpViewList").classList.toggle("on",v==="list");renderExplore()}
 function xpSideRender(){const d=exploreSources||{drives:[],remotes:[]};
 let h='<h4>Quick access</h4><div class="xp-nav'+(exploreCurrent===""?" on":"")+'" onclick="exploreGo(\'\')">⌂ Virtual root</div>';
-if(d.virtual_ready)h+='<div class="xp-nav'+(exploreCurrent.startsWith("adam-virtual")?" on":"")+'" onclick="exploreGo(\'adam-virtual:\')">🗄️ Combined drive</div>';
-h+='<h4>This PC</h4>'+d.drives.map(x=>'<div class="xp-nav'+(exploreCurrent===x?" on":"")+'" onclick="exploreGo(\''+esc(x).replace(/'/g,"\\'")+'\')">💽 '+esc(x)+'</div>').join("");
+if(d.virtual_ready)h+='<div class="xp-nav'+(exploreCurrent.startsWith("adam-virtual")?" on":"")+'" onclick="exploreGo(\'adam-virtual:\')">Combined drive</div>';
+h+='<h4>This PC</h4>'+d.drives.map(x=>'<div class="xp-nav'+(exploreCurrent===x?" on":"")+'" onclick="exploreGo(\''+esc(x).replace(/'/g,"\\'")+'\')">'+esc(x)+'</div>').join("");
 const rem=d.remotes.filter(r=>r!=="adam-virtual");
-h+='<h4>Connected stores</h4>'+(rem.length?rem.map(r=>'<div class="xp-nav'+(exploreCurrent===r+":"?" on":"")+'" onclick="exploreGo(\''+esc(r)+':\')">☁️ '+esc(r)+':</div>').join(""):'<div class="hint" style="padding:4px 10px">No store yet. Connect a Drive in the TRANSFER tab.</div>');
+h+='<h4>Connected stores</h4>'+(rem.length?rem.map(r=>'<div class="xp-nav'+(exploreCurrent===r+":"?" on":"")+'" onclick="exploreGo(\''+esc(r)+':\')">'+esc(r)+':</div>').join(""):'<div class="hint" style="padding:4px 10px">No store yet. Connect a Drive in Setup.</div>');
 $("xpSide").innerHTML=h}
 function xpCrumbRender(){const p=exploreCurrent;
 if(!p){$("exploreCrumb").innerHTML="<b>Virtual root</b> <span>›</span> <span>all drives and connected stores</span>";return}
@@ -689,7 +819,7 @@ async function deleteBackup(name){if(!confirm("Delete this backup profile? Backe
 try{const r=await api("/api/backup/delete",{method:"POST",body:JSON.stringify({name})});setMsg("bkMsg",r.message,true);loadBackups()}catch(e){setMsg("bkMsg",e.message)}}
 async function loadExploreSources(){try{exploreSources=await api("/api/explore/sources");
 const all=[...exploreSources.drives.map(d=>({name:d,path:d})),...exploreSources.remotes.filter(r=>r!=="adam-virtual").map(r=>({name:r+":",path:r+":"}))];
-$("virtualSources").innerHTML=all.length?all.map((s,i)=>'<label class="check" style="flex:0 0 auto"><input type="checkbox" class="vsrc" value="'+esc(s.path)+'" data-name="'+esc(s.name.replace(/[:\\/]+$/,""))+'" '+(s.path.includes(":")&&!s.path.endsWith(":\\")?"checked":"")+'> '+esc(s.name)+'</label>').join(""):'<div class="hint">No remotes yet. Connect a Drive in the TRANSFER tab first, or tick a local drive.</div>';
+$("virtualSources").innerHTML=all.length?all.map((s,i)=>'<label class="check" style="flex:0 0 auto"><input type="checkbox" class="vsrc" value="'+esc(s.path)+'" data-name="'+esc(s.name.replace(/[:\\/]+$/,""))+'" '+(s.path.includes(":")&&!s.path.endsWith(":\\")?"checked":"")+'> '+esc(s.name)+'</label>').join(""):'<div class="hint">No remotes yet. Connect a Drive in Setup first, or tick a local drive.</div>';
 if(exploreSources.mount){$("mountStatus").classList.remove("hidden");$("mountStatus").textContent="Virtual drive mounted: "+exploreSources.mount}
 xpSideRender()}catch(e){}}
 async function createVirtual(){const picked=[...document.querySelectorAll(".vsrc:checked")].map(c=>({name:c.dataset.name,path:c.value}));
@@ -713,11 +843,11 @@ function xpMenu(ev,full,isDir,name){ev.preventDefault();ev.stopPropagation();
 if(full)xpSelect(full,isDir);
 const item=(label,fn,disabled)=>'<div style="padding:9px 12px;border-radius:8px;cursor:'+(disabled?"default":"pointer")+';opacity:'+(disabled?".45":"1")+'" '+(disabled?"":'onmouseover="this.style.background=\'#f6ecd7\'" onmouseout="this.style.background=\'\'" onclick="'+fn+'"')+'>'+label+'</div>';
 let h="";const ro=inVault(exploreCurrent);
-if(ro)h+='<div class="small" style="padding:6px 12px;font-weight:700">🔒 Read-only backup vault</div>';
-if(full){h+=item("📋 Copy (Ctrl+C)","xpCopy(false)");if(!ro)h+=item("✂️ Cut (Ctrl+X)","xpCopy(true)");
-h+=item("📂 Open","exploreOpen('"+esc(full).replace(/'/g,"\\'")+"',"+(isDir?"true":"false")+")");
+if(ro)h+='<div class="small" style="padding:6px 12px;font-weight:700">Read-only backup vault</div>';
+if(full){h+=item("Copy (Ctrl+C)","xpCopy(false)");if(!ro)h+=item("Cut (Ctrl+X)","xpCopy(true)");
+h+=item("Open","exploreOpen('"+esc(full).replace(/'/g,"\\'")+"',"+(isDir?"true":"false")+")");
 h+='<div style="border-top:1px solid var(--line);margin:5px 0"></div>'}
-if(!ro)h+=item("📌 Paste into this folder (Ctrl+V)","xpPaste()",!xpClip||!exploreCurrent);
+if(!ro)h+=item("Paste into this folder (Ctrl+V)","xpPaste()",!xpClip||!exploreCurrent);
 if(xpClip)h+='<div class="small" style="padding:4px 12px">Holding: '+esc(xpClip.name)+(xpClip.cut?" (cut)":" (copied)")+'</div>';
 const m=$("xpMenu");m.innerHTML=h;m.classList.remove("hidden");
 m.style.left=Math.min(ev.clientX,innerWidth-240)+"px";m.style.top=Math.min(ev.clientY,innerHeight-220)+"px"}
@@ -778,9 +908,10 @@ $("explorePreview").innerHTML='<div style="font-size:30px">'+fileIcon(name,false
 +'<div class="row"><a class="btn ghost narrow" style="text-decoration:none;text-align:center" href="'+previewUrl(path,true)+'">Download</a>'
 +'<button class="btn ghost narrow" onclick="useAsPath(\''+esc(path).replace(/'/g,"\\'")+'\',\'source\')">Use as source</button>'
 +'<button class="btn ghost narrow" onclick="useAsPath(\''+esc(path).replace(/'/g,"\\'")+'\',\'dest\')">Use as destination</button></div>'}
-function useAsPath(path,kind){document.querySelector('nav button[data-tab="transfer"]').click();
+function useAsPath(path,kind){showTab("transfer");
 $(kind==="source"?"source":"dest").value=path;window.scrollTo({top:0,behavior:"smooth"})}
-$("bkDay").innerHTML=Array.from({length:28},(_,i)=>'<option value="'+(i+1)+'">Day '+(i+1)+'</option>').join("");bkFreqChange();bkModeChange();loadThisPc();loadStatus();loadAccounts();pollJobs();loadBackups();loadAgentInfo();loadAutostart();loadVault();loadExploreSources();exploreGo("");const _tab=new URLSearchParams(location.search).get('tab');if(_tab){const b=document.querySelector('nav button[data-tab="'+_tab+'"]');if(b)b.click()}
+$("bkDay").innerHTML=Array.from({length:28},(_,i)=>'<option value="'+(i+1)+'">Day '+(i+1)+'</option>').join("");bkFreqChange();bkModeChange();loadThisPc();loadStatus();loadAccounts();pollJobs();loadBackups();loadAgentInfo();loadAutostart();loadVault();loadDiscord();loadExploreSources();exploreGo("");const _q=new URLSearchParams(location.search);const _tab=_q.get('tab');if(_tab)gotoTab(_tab);
+const _guide=_q.get('guide');if(_guide&&_guide!=="0")openGuide(Math.min(4,Math.max(0,Number(_guide)-1)));else if(!_guide)maybeShowGuide()
 </script>
 </body>
 </html>

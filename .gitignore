@@ -11,3 +11,5 @@ rclone.exe
 /vendor/
 accounts.json
 vault.json
+discord-stores.json
+discord-manifest.json
