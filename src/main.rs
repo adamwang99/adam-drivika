@@ -11,7 +11,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.10.0";
+const VERSION: &str = "0.11.0";
 const DEFAULT_PORT: u16 = 18766;
 
 // ---------- JSON toi thieu ----------
@@ -949,6 +949,76 @@ fn connect_drive(shared: &Shared, body: &Json) -> Result<String, String> {
     }
 }
 
+// Cloud providers the user can pick besides Google Drive. The engine type is
+// the exact backend name; sign-in is interactive OAuth on the provider page,
+// no required parameters (checked against the bundled engine help).
+fn cloud_provider_label(provider: &str) -> Option<&'static str> {
+    match provider {
+        "onedrive" => Some("Microsoft OneDrive"),
+        "dropbox" => Some("Dropbox"),
+        "box" => Some("Box"),
+        _ => None,
+    }
+}
+
+fn connect_cloud(shared: &Shared, body: &Json) -> Result<String, String> {
+    let name = body.get("name").map(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let provider = body.get("provider").map(|v| v.as_str()).unwrap_or("").trim().to_lowercase();
+    let label = cloud_provider_label(&provider)
+        .ok_or_else(|| "Choose a provider: onedrive, dropbox or box.".to_string())?;
+    if name.is_empty()
+        || name.len() > 40
+        || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err("Store names may only contain plain letters, digits, hyphens or underscores. Example: onedrive-main, dropbox-backup.".to_string());
+    }
+    if list_remotes(&shared.rclone).iter().any(|r| r.eq_ignore_ascii_case(&name)) {
+        return Err(format!("A store named \u{201c}{}\u{201d} already exists. Choose another name.", name));
+    }
+    let email = body.get("email").map(|v| v.as_str()).unwrap_or("").trim().to_string();
+    check_duplicate_email(shared, &name, &email, body.get("confirm_duplicate").map(|v| v.as_bool()).unwrap_or(false))?;
+    if !email.is_empty() { declare_account_email(shared, &name, &email)?; }
+    let rclone_disp = shared.rclone.to_string_lossy().to_string();
+    let hint = if provider == "onedrive" {
+        " After sign-in, choose your OneDrive (personal or business) in the window if asked."
+    } else { "" };
+    if cfg!(windows) {
+        let bat = std::env::temp_dir().join(format!("adam-drivika-connect-{}.bat", name));
+        let content = format!(
+            "@echo off\r\nchcp 65001 >nul\r\necho Connecting {}: {}\r\necho Your browser will open the {} sign-in page. Sign in there; the app never sees your password.\r\necho.\r\n\"{}\" config create {} {}\r\necho.\r\necho When done, close this window, return to Adam Drivika and reload the page.\r\npause\r\n",
+            label, name, label, rclone_disp, name, provider
+        );
+        fs::write(&bat, content).map_err(|e| e.to_string())?;
+        Command::new("cmd")
+            .args(["/c", "start", "", &bat.to_string_lossy()])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        Ok(format!(
+            "{{\"ok\":true,\"message\":{}}}",
+            js(&format!("Connection window opened. Sign in to {} in your browser,{} then come back and reload this page.", label, hint))
+        ))
+    } else {
+        let cmdline = format!("{} config create {} {}", quote_arg(&rclone_disp), name, provider);
+        for term in ["xterm", "gnome-terminal", "konsole"] {
+            let spawned = if term == "gnome-terminal" {
+                Command::new(term).args(["--", "bash", "-lc", &format!("{}; read -p 'Press Enter to close' _", cmdline)]).spawn()
+            } else {
+                Command::new(term).args(["-e", "bash", "-lc", &format!("{}; read -p 'Press Enter to close' _", cmdline)]).spawn()
+            };
+            if spawned.is_ok() {
+                return Ok(format!(
+                    "{{\"ok\":true,\"message\":{}}}",
+                    js(&format!("Connection window opened. Sign in to {} in your browser,{} then come back and reload this page.", label, hint))
+                ));
+            }
+        }
+        Ok(format!(
+            "{{\"ok\":true,\"message\":{}}}",
+            js(&format!("Run this command in a terminal: {}", cmdline))
+        ))
+    }
+}
+
 fn connect_telegram(shared: &Shared, body: &Json) -> Result<String, String> {
     let name = body.get("name").map(|v| v.as_str()).unwrap_or("").trim().to_string();
     let api_id = body.get("api_id").map(|v| v.as_str()).unwrap_or("").trim().to_string();
@@ -1780,6 +1850,7 @@ fn handle_api(shared: &Arc<Shared>, method: &str, path: &str, query: &str, body_
         ("POST", "/api/explore/copy") => explore_copy_move(shared, &body, false),
         ("POST", "/api/explore/move") => explore_copy_move(shared, &body, true),
         ("POST", "/api/connect") => connect_drive(shared, &body),
+        ("POST", "/api/connect-cloud") => connect_cloud(shared, &body),
         ("POST", "/api/connect-telegram") => connect_telegram(shared, &body),
         ("POST", "/api/connect-discord") => connect_discord(shared, &body),
         ("GET", "/api/discord/stores") => Ok(discord_stores_json(shared)),
@@ -3624,6 +3695,16 @@ mod tests {
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(civil_from_days(20440), (2025, 12, 18));
     }
+    #[test]
+    fn cloud_providers_are_whitelisted() {
+        assert_eq!(cloud_provider_label("onedrive"), Some("Microsoft OneDrive"));
+        assert_eq!(cloud_provider_label("dropbox"), Some("Dropbox"));
+        assert_eq!(cloud_provider_label("box"), Some("Box"));
+        assert_eq!(cloud_provider_label("drive"), None);
+        assert_eq!(cloud_provider_label("mega"), None);
+        assert_eq!(cloud_provider_label(""), None);
+    }
+
 }
 
 const INDEX_HTML: &str = include_str!("ui.html");

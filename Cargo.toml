@@ -1,6 +1,6 @@
 [package]
 name = "adam-drivika"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2021"
 description = "Adam Drivika - chuyen file Google Drive bang rclone, ban noi bo Van phong AI"
 license = "MIT"

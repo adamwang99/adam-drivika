@@ -119,6 +119,13 @@ h2 .ic{vertical-align:-4px;margin-right:8px;color:var(--amber2)}
 .guide-lines{margin:0;padding-left:22px;line-height:1.65;color:var(--ink)}
 .guide-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px;align-items:center}
 .guide-actions .sp{flex:1}
+.prov-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin:6px 0 4px}
+.prov-btn{display:flex;flex-direction:column;align-items:center;gap:8px;padding:16px 8px;border:1.5px solid var(--line);border-radius:14px;background:#fff;cursor:pointer;font-weight:800;color:var(--ink);font-size:14px}
+.prov-btn svg{width:34px;height:34px;fill:none;stroke:var(--navy);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.prov-btn:hover{border-color:var(--amber)}
+.prov-btn.on{border-color:var(--amber);background:#fff8e8;box-shadow:0 0 0 2px #f2a90055}
+.guide-prov{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin:0 0 14px}
+.guide-prov .prov-btn{padding:11px 6px;font-size:13px}.guide-prov .prov-btn svg{width:27px;height:27px}
 </style>
 </head>
 <body>
@@ -204,8 +211,8 @@ h2 .ic{vertical-align:-4px;margin-right:8px;color:var(--amber2)}
       <div class="row"><input type="text" id="source" placeholder="D:\Video  or  drive-main:Video  or  paste a Drive folder link"><button class="btn ghost narrow" onclick="openPicker('source')">Browse</button></div>
       <label>Destination</label>
       <div class="row"><input type="text" id="dest" placeholder="drive-backup:Video  or  D:\Downloads"><button class="btn ghost narrow" onclick="openPicker('dest')">Browse</button></div>
-      <label>Link reader Drive<span class="info" tabindex="0" data-tip="When the source is a Drive folder link, choose a connected Drive to read it. A read-only Drive works.">i</span></label>
-      <select id="viaRemote"><option value="">— choose a connected Drive —</option></select>
+      <label>Link reader store<span class="info" tabindex="0" data-tip="When the source is a Drive folder link, choose a connected Drive to read it. A read-only Drive works.">i</span></label>
+      <select id="viaRemote"><option value="">— choose a connected store —</option></select>
       <div class="row">
         <div><label>Mode</label>
           <select id="mode">
@@ -273,6 +280,7 @@ h2 .ic{vertical-align:-4px;margin-right:8px;color:var(--amber2)}
     </div>
     <h2 id="guideTitle" style="margin:18px 0 0;font-size:26px"></h2>
     <div class="guide-art" id="guideArt"></div>
+    <div class="guide-prov hidden" id="guideProviders"></div>
     <ol class="guide-lines" id="guideLines"></ol>
     <div class="guide-actions">
       <button class="btn ghost narrow" id="guideBack" onclick="guideMove(-1)">Back</button>
@@ -308,9 +316,12 @@ h2 .ic{vertical-align:-4px;margin-right:8px;color:var(--amber2)}
     <button data-panel="setup-agent" onclick="showSetup('setup-agent',this)"><svg class="ic"><use href="#i-bot"/></svg>Agent / MCP</button>
     <button data-panel="setup-about" onclick="showSetup('setup-about',this)"><svg class="ic"><use href="#i-info"/></svg>About</button>
   </div>
-  <div id="setup-connect" class="setup-panel"><div class="grid">
-    <div class="card">
-      <h2><svg class="ic"><use href="#i-cloud"/></svg>Google Drive<span class="info" tabindex="0" data-tip="Give each Drive a short name, for example drive-main or drive-backup. Sign-in happens on Google own page; credentials stay on this machine and the app never sees your password.">i</span></h2>
+  <div id="setup-connect" class="setup-panel">
+    <div class="card"><h2><svg class="ic"><use href="#i-cloud"/></svg>Choose a provider<span class="info" tabindex="0" data-tip="Pick where your files live. Sign-in always happens on the provider own page; the app never sees your password and credentials stay on this machine. Connect a main store first, then a backup store on a different account, ideally a different provider.">i</span></h2>
+    <div class="prov-grid" id="provGrid"></div></div>
+    <div class="grid">
+    <div class="card" id="form-google">
+      <h2><svg class="ic"><use href="#i-cloud"/></svg>Google Drive<span class="info" tabindex="0" data-tip="Give each Drive a short name, for example drive-main or drive-backup. Sign-in happens on Google own page; credentials stay on this machine and the app never sees your password. Google caps uploads and copies at 750 GB per account per 24 hours, including server-side Drive-to-Drive copies.">i</span></h2>
       <label>Store name</label>
       <input type="text" id="remoteName" placeholder="drive-main" autocomplete="off">
       <label>Account email<span class="info" tabindex="0" data-tip="Optional, but recommended: only a masked form (ad***15@gmail.com) and a hash are stored on this machine to detect when the main and backup stores are the same account. The full email is never stored or sent anywhere.">i</span></label>
@@ -320,16 +331,27 @@ h2 .ic{vertical-align:-4px;margin-right:8px;color:var(--amber2)}
         <button class="btn ghost" onclick="connectDrive(true)">Connect read-only</button>
       </div>
       <div id="connectMsg" class="msg"></div>
-      <label>Connected Drives</label>
-      <div id="remotes"><span class="hint">No Drive connected yet.</span></div>
+      <label>Connected stores</label>
+      <div id="remotes"><span class="hint">No store connected yet.</span></div>
       <div class="notice">Sign-in may show a different app name.<span class="info" tabindex="0" data-tip="During early development the Google sign-in screen may show a different app name; that is expected. A dedicated Adam Uses AI OAuth client is planned for public release.">i</span></div>
     </div>
 
-    <div class="card"><h2><svg class="ic"><use href="#i-send"/></svg>Telegram<span class="info" tabindex="0" data-tip="Each private channel becomes one store. Files up to 2 GB per message, 4 GB with Premium; larger files are split automatically. Use a spare account only, as a second or third copy, never your only copy. Get the API ID and API hash at my.telegram.org/apps using that spare account.">i</span></h2>
+    <div class="card hidden" id="form-cloud">
+      <h2><span id="cloudTitle">Cloud</span><span class="info" tabindex="0" data-tip="Sign-in happens on the provider own page in your browser; the app never sees your password and credentials stay on this machine. OneDrive may ask you to pick your personal or business drive after sign-in.">i</span></h2>
+      <label>Store name</label>
+      <input type="text" id="cloudName" placeholder="onedrive-main" autocomplete="off">
+      <label>Account email<span class="info" tabindex="0" data-tip="Optional, but recommended: only a masked form (ad***15@gmail.com) and a hash are stored on this machine to detect when the main and backup stores are the same account. The full email is never stored or sent anywhere.">i</span></label>
+      <input type="email" id="cloudEmail" placeholder="you@example.com" autocomplete="off">
+      <div class="row" style="margin-top:12px"><button class="btn" id="cloudConnectBtn" onclick="connectCloud()">Connect</button></div>
+      <div id="cloudMsg" class="msg"></div>
+      <div class="notice">Sign-in may show a different app name.<span class="info" tabindex="0" data-tip="During early development the provider sign-in screen may show a different app name; that is expected. A dedicated Adam Uses AI OAuth client is planned for public release.">i</span></div>
+    </div>
+
+    <div class="card hidden" id="form-telegram"><h2><svg class="ic"><use href="#i-send"/></svg>Telegram<span class="info" tabindex="0" data-tip="Each private channel becomes one store. Files up to 2 GB per message, 4 GB with Premium; larger files are split automatically. Use a spare account only, as a second or third copy, never your only copy. Get the API ID and API hash at my.telegram.org/apps using that spare account.">i</span></h2>
 <label>Account email<span class="info" tabindex="0" data-tip="Optional, but recommended: only a masked form (ad***15@gmail.com) and a hash are stored on this machine to detect when the main and backup stores are the same account. The full email is never stored or sent anywhere.">i</span></label>
 <input type="email" id="tgEmail" placeholder="you@gmail.com" autocomplete="off">
 <div class="row" style="margin-top:12px"><input id="tgName" placeholder="Store name, e.g. telegram-spare" style="flex:1"><input id="tgApiId" placeholder="API ID" style="flex:1"><input id="tgApiHash" placeholder="API hash" style="flex:2"><button onclick="connectTelegram()">Connect Telegram</button></div></div>
-<div class="card"><h2><svg class="ic"><use href="#i-bot"/></svg>Discord<span class="info" tabindex="0" data-tip="A private Discord channel becomes a spare copy location: files are split into 19 MiB parts, each part one message in your channel, with a manifest and SHA-256 hashes so downloads are verified. No account sign-in, just a webhook from your own private channel (Server Settings, Integrations, Webhooks).">i</span></h2>
+<div class="card hidden" id="form-discord"><h2><svg class="ic"><use href="#i-bot"/></svg>Discord<span class="info" tabindex="0" data-tip="A private Discord channel becomes a spare copy location: files are split into 19 MiB parts, each part one message in your channel, with a manifest and SHA-256 hashes so downloads are verified. No account sign-in, just a webhook from your own private channel (Server Settings, Integrations, Webhooks).">i</span></h2>
 <div class="notice red"><b>Webhook = write key. Not encrypted.</b><span class="info" tabindex="0" data-tip="Anyone who has the webhook can post and delete messages in that channel. Only use a private channel you own, never paste the webhook into other websites, and never share it. Discord makes no storage commitment and can change limits or remove content, so this is a second or third copy only, never your only copy. Files are not encrypted in this version: only send non-sensitive data, or files you have already encrypted yourself.">i</span></div>
 <label>Store name</label>
 <input type="text" id="dcName" placeholder="discord-spare" autocomplete="off">
@@ -347,10 +369,16 @@ h2 .ic{vertical-align:-4px;margin-right:8px;color:var(--amber2)}
 <label>Files stored on Discord</label>
 <div id="dcFiles"><span class="hint">Nothing stored yet.</span></div>
 </div>
+<div class="card hidden" id="form-local">
+      <h2><svg class="ic"><use href="#i-drive"/></svg>Local / NAS folder<span class="info" tabindex="0" data-tip="A folder on this computer, an external disk, or a NAS share you can already open (for example \\NAS\backup or /mnt/nas). No sign-in needed here; if the NAS asks for a password, sign in through your operating system first. Use it as a main store, a backup destination, or part of the combined virtual drive.">i</span></h2>
+      <label>Folder</label>
+      <div class="row"><input type="text" id="localPath" placeholder="D:\Backup  or  \\NAS\backup"><button class="btn ghost narrow" onclick="openPicker('localPath')">Browse</button></div>
+      <div class="row" style="margin-top:12px"><button class="btn" onclick="useAsPath($('localPath').value,'source')">Use as source</button><button class="btn ghost" onclick="useAsPath($('localPath').value,'dest')">Use as destination</button></div>
+    </div>
 </div></div>
 <div id="setup-backup" class="setup-panel hidden">
   <div class="card">
-    <h2><svg class="ic"><use href="#i-shield"/></svg>Auto backup<span class="info" tabindex="0" data-tip="First connect your main Drive read-only and a backup Drive read + write on a different Google account in Connect stores. Each profile runs on schedule: the latest copy lives in destination/current, overwritten or deleted files move to destination/versions. Sensitive files are excluded automatically.">i</span></h2>
+    <h2><svg class="ic"><use href="#i-shield"/></svg>Auto backup<span class="info" tabindex="0" data-tip="First connect a main store and a backup store on a different account, ideally a different provider, in Connect stores. Each profile runs on schedule: the latest copy lives in destination/current, overwritten or deleted files move to destination/versions. Sensitive files are excluded automatically.">i</span></h2>
     <div class="grid" style="margin-top:6px">
       <div><label>Profile name</label><input type="text" id="bkName" placeholder="Example: Main Drive to backup Drive"></div>
       <div><label>Schedule</label><div class="row">
@@ -365,9 +393,9 @@ h2 .ic{vertical-align:-4px;margin-right:8px;color:var(--amber2)}
         <option value="clone">Clone 1-to-1, destination mirrors the source</option>
         <option value="copy">Additive copy, never deletes or overwrites existing files</option>
       </select><div class="small" id="bkModeHint"></div></div>
-      <div><label>Source Drive (read-only), or paste a Drive folder link</label><div class="row"><input type="text" id="bkSource" placeholder="drive-main: or https://drive.google.com/drive/folders/…"><button class="btn ghost narrow" onclick="openPicker('bkSource')">Browse</button></div>
-<div class="row" style="margin-top:8px"><select id="bkVia"><option value="">Drive used to read the link (when the source is a link)</option></select></div></div>
-      <div><label>Backup Drive folder (different account)</label><div class="row"><input type="text" id="bkDest" placeholder="drive-backup:MyBackup"><button class="btn ghost narrow" onclick="openPicker('bkDest')">Browse</button></div></div>
+      <div><label>Source store, or paste a Google Drive folder link</label><div class="row"><input type="text" id="bkSource" placeholder="drive-main: or https://drive.google.com/drive/folders/…"><button class="btn ghost narrow" onclick="openPicker('bkSource')">Browse</button></div>
+<div class="row" style="margin-top:8px"><select id="bkVia"><option value="">Store used to read the link (when the source is a link)</option></select></div></div>
+      <div><label>Backup store folder (different account)</label><div class="row"><input type="text" id="bkDest" placeholder="drive-backup:MyBackup"><button class="btn ghost narrow" onclick="openPicker('bkDest')">Browse</button></div></div>
       <div><label>Second replica, RAID-style (leave empty for one location)</label><div class="row"><input type="text" id="bkDest2" placeholder="drive-backup-2:MyBackup or another disk"><button class="btn ghost narrow" onclick="openPicker('bkDest2')">Browse</button></div>
       <div class="hint">Writes the same data to two independent places, so losing one still leaves the other. A different account, ideally a different provider, is best.</div></div>
     </div>
@@ -470,7 +498,7 @@ Body: {"tool":"ats_list_files","arguments":{"path":"drive-main:Video"}}</pre>
 </section>
 </main>
 
-<footer>Google limit: 750 GB per account per 24 hours.<span class="info" tabindex="0" data-tip="Uploads and copies are capped at 750 GB per account per 24 hours, including server-side Drive-to-Drive copies. Copy never deletes the destination. Snapshot writes the latest copy to destination/current and older versions to destination/versions. Mirror sync deletes extra files at the destination; always dry-run first.">i</span></footer>
+<footer>Your files stay in your own accounts.<span class="info" tabindex="0" data-tip="Copy never deletes the destination. Snapshot writes the latest copy to destination/current and older versions to destination/versions. Mirror sync deletes extra files at the destination; always dry-run first.">i</span></footer>
 
 <script>
 const TOKEN="__TOKEN__";
@@ -486,11 +514,39 @@ function showSetup(panel,btn){document.querySelectorAll(".setup-panel").forEach(
 function gotoSetup(panel){showTab("setup");showSetup(panel)}
 function modeText(){const m=$("mode").value;const box=$("modeNote");if(m==="copy"){box.className="notice green";box.innerHTML="<b>Safe copy:</b> adds and updates only, deletes nothing."}else if(m==="snapshot"){box.className="notice";box.innerHTML="<b>Snapshot:</b> latest in <code>current</code>, older versions kept."}else{box.className="notice red";box.innerHTML="<b>Mirror sync deletes</b> extra files at the destination. Dry-run first."}}
 $("mode").onchange=modeText;modeText();
-async function loadStatus(){try{const s=await api("/api/status");remotes=s.remotes||[];const bv=$("bkVia");if(bv)bv.innerHTML='<option value="">Drive used to read the link (when the source is a link)</option>'+remotes.map(r=>'<option value="'+esc(r)+'">'+esc(r)+'</option>').join("");$("statusBox").innerHTML="<b>Ready</b><br>"+(s.remotes?s.remotes.length:0)+" stores connected";
-$("remotes").innerHTML=remotes.length?remotes.map(r=>`<span class="chip">${esc(r)}: <button onclick="fillPath('source','${esc(r)}:')">as source</button><button onclick="fillPath('dest','${esc(r)}:')">as destination</button></span>`).join(""):'<span class="hint">No Drive connected yet.</span>';
-const via=$("viaRemote");const old=via.value;via.innerHTML='<option value="">— choose a connected Drive —</option>'+remotes.map(r=>`<option value="${esc(r)}">${esc(r)}:</option>`).join("");via.value=remotes.includes(old)?old:(remotes[0]||"");
+async function loadStatus(){try{const s=await api("/api/status");remotes=s.remotes||[];const bv=$("bkVia");if(bv)bv.innerHTML='<option value="">Store used to read the link (when the source is a link)</option>'+remotes.map(r=>'<option value="'+esc(r)+'">'+esc(r)+'</option>').join("");$("statusBox").innerHTML="<b>Ready</b><br>"+(s.remotes?s.remotes.length:0)+" stores connected";
+$("remotes").innerHTML=remotes.length?remotes.map(r=>`<span class="chip">${esc(r)}: <button onclick="fillPath('source','${esc(r)}:')">as source</button><button onclick="fillPath('dest','${esc(r)}:')">as destination</button></span>`).join(""):'<span class="hint">No store connected yet.</span>';
+const via=$("viaRemote");const old=via.value;via.innerHTML='<option value="">— choose a connected store —</option>'+remotes.map(r=>`<option value="${esc(r)}">${esc(r)}:</option>`).join("");via.value=remotes.includes(old)?old:(remotes[0]||"");
 }catch(e){$("statusBox").textContent=e.message}renderSafety()}
 function fillPath(id,val){$(id).value=val;$(id).focus()}
+
+const PROVIDERS=[
+ {id:"google",label:"Google Drive",form:"form-google",icon:'<path d="M9 4h6l7 12H15z"/><path d="M9 4L2 16h7z"/><path d="M2 16h20l-3 4H5z"/>'},
+ {id:"onedrive",label:"OneDrive",form:"form-cloud",icon:'<path d="M7 19h11a4.5 4.5 0 0 0 .7-8.93A6.5 6.5 0 0 0 6.1 8.7 4.8 4.8 0 0 0 7 19z"/>'},
+ {id:"dropbox",label:"Dropbox",form:"form-cloud",icon:'<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 4.5 9-4.5"/>'},
+ {id:"box",label:"Box",form:"form-cloud",icon:'<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12L4 7.5M12 12v9"/>'},
+ {id:"telegram",label:"Telegram",form:"form-telegram",icon:'<path d="M21 3 10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>'},
+ {id:"discord",label:"Discord",form:"form-discord",icon:'<rect x="3" y="5" width="18" height="13" rx="4"/><circle cx="9" cy="11.5" r=".6" fill="currentColor"/><circle cx="15" cy="11.5" r=".6" fill="currentColor"/><path d="M8 21l1.5-3M16 21l-1.5-3"/>'},
+ {id:"local",label:"Local / NAS",form:"form-local",icon:'<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>'}
+];
+let cloudProvider="onedrive";
+function providerBtn(pr,onclick,on){return '<button type="button" class="prov-btn'+(on?" on":"")+'" data-prov="'+pr.id+'" onclick="'+onclick+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+pr.icon+'</svg>'+pr.label+'</button>'}
+function renderProvGrid(sel){$("provGrid").innerHTML=PROVIDERS.map(pr=>providerBtn(pr,"selectProvider('"+pr.id+"')",pr.id===sel)).join("")}
+function selectProvider(id){
+ const pr=PROVIDERS.find(x=>x.id===id)||PROVIDERS[0];
+ renderProvGrid(pr.id);
+ ["form-google","form-cloud","form-telegram","form-discord","form-local"].forEach(f=>$(f).classList.toggle("hidden",f!==pr.form));
+ if(pr.form==="form-cloud"){cloudProvider=pr.id;$("cloudTitle").textContent=pr.label;$("cloudConnectBtn").textContent="Connect "+pr.label;$("cloudName").placeholder=pr.id+"-main"}
+}
+async function connectCloud(confirmDuplicate){
+ const pr=PROVIDERS.find(x=>x.id===cloudProvider);
+ const name=$("cloudName").value.trim();
+ if(!name){setMsg("cloudMsg","Name the store first, for example "+cloudProvider+"-main.");return}
+ try{const r=await api("/api/connect-cloud",{method:"POST",body:JSON.stringify({name,provider:cloudProvider,email:$("cloudEmail").value.trim(),confirm_duplicate:!!confirmDuplicate})});
+ setMsg("cloudMsg",r.message,true);loadAccounts()}
+ catch(e){if(!confirmDuplicate&&duplicateConfirmRetry(e)){connectCloud(true);return}
+ setMsg("cloudMsg",e.message.replace(/^DUPLICATE_ACCOUNT:\S+$/,"This is the same account as an existing store. A backup on the same account does not protect you if the account is locked."))}}
+
 async function connectTelegram(confirmDuplicate){try{const r=await api("/api/connect-telegram",{method:"POST",body:JSON.stringify({name:$("tgName").value,api_id:$("tgApiId").value,api_hash:$("tgApiHash").value,email:$("tgEmail").value.trim(),confirm_duplicate:!!confirmDuplicate})});alert(r.message||"Telegram connection window opened.");loadAccounts()}catch(e){if(!confirmDuplicate&&duplicateConfirmRetry(e)){connectTelegram(true);return}alert(e.message.replace(/^DUPLICATE_ACCOUNT:\S+$/,"This is the same account as an existing store. A backup on the same account does not protect you if the account is locked."))}}
 async function connectDrive(readonly,confirmDuplicate){const name=$("remoteName").value.trim();if(!name){setMsg("connectMsg","Name the Drive first, for example drive-main.");return}try{const r=await api("/api/connect",{method:"POST",body:JSON.stringify({name,readonly,email:$("driveEmail").value.trim(),confirm_duplicate:!!confirmDuplicate})});setMsg("connectMsg",r.message,true);loadAccounts()}catch(e){if(!confirmDuplicate&&duplicateConfirmRetry(e)){connectDrive(readonly,true);return}setMsg("connectMsg",e.message.replace(/^DUPLICATE_ACCOUNT:\S+$/,"This is the same account as an existing store. A backup on the same account does not protect you if the account is locked."))}}
 
@@ -558,12 +614,12 @@ function updateVaultBanner(){const b=$("vaultBanner");if(b)b.classList.toggle("h
 
 
 const GUIDE=[
- {title:"Connect your main store",art:`<svg viewBox="0 0 640 190" role="img"><g><path d="M90 98h84a24 24 0 0 0 4-47 38 38 0 0 0-72-8A27 27 0 0 0 90 98z" fill="#fff" stroke="#101b31" stroke-width="3"/><text x="132" y="124" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">Google Drive</text></g><path d="M230 80H330" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><path d="M318 72l12 8-12 8" fill="none" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><g><rect x="360" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="435" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M401 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="435" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">drive-main</text></g><g><circle cx="80" cy="35" r="13" fill="#f2a900"/><text x="80" y="40" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">1</text></g><g><circle cx="385" cy="40" r="13" fill="#f2a900"/><text x="385" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">2</text></g></svg>`,
-  lines:["Setup → Connect stores → Google Drive.","Name it <b>drive-main</b>, sign in on Google page.","Read + write, or read-only if you prefer."],
-  action:"Connect a Drive",go:()=>gotoSetup("setup-connect")},
- {title:"Backup store, different account",art:`<svg viewBox="0 0 640 190" role="img"><g><rect x="40" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="115" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M81 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="115" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">drive-main</text><text x="115" y="139" text-anchor="middle" font-size="12" fill="#66738c">ad***15@gmail.com</text></g><path d="M215 80H300" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><path d="M288 72l12 8-12 8" fill="none" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><g><rect x="330" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="405" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M371 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="405" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">drive-backup</text><text x="405" y="139" text-anchor="middle" font-size="12" fill="#66738c">ba***99@outlook.com</text></g><g><path d="M565 45l34 12v28c0 22-15 36-34 44C546 121 531 107 531 85V57z" fill="#fff8e8" stroke="#f2a900" stroke-width="4"/><path d="M551 87l10 10 20-22" fill="none" stroke="#137a4a" stroke-width="5" stroke-linecap="round"/></g><g><circle cx="65" cy="40" r="13" fill="#f2a900"/><text x="65" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">1</text></g><g><circle cx="355" cy="40" r="13" fill="#f2a900"/><text x="355" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">2</text></g><g><circle cx="565" cy="35" r="13" fill="#f2a900"/><text x="565" y="40" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">3</text></g></svg>`,
-  lines:["Connect a second Drive on a <b>different Google account</b>.","Declare both emails — shown masked, e.g. ad***15@gmail.com.","Same account = both copies at risk. The app warns you."],
-  action:"Connect backup store",go:()=>gotoSetup("setup-connect")},
+ {title:"Choose your main store",art:`<svg viewBox="0 0 640 190" role="img"><g font-size="12.5" font-weight="800" fill="#17233b" text-anchor="middle"><g><path d="M60 52h56a17 17 0 0 0 3-33 27 27 0 0 0-51-6 19 19 0 0 0-8 39z" fill="#fff" stroke="#101b31" stroke-width="3"/><text x="88" y="74">Google Drive</text></g><g><path d="M60 128h56a17 17 0 0 0 3-33 27 27 0 0 0-51-6 19 19 0 0 0-8 39z" fill="#fff" stroke="#101b31" stroke-width="3"/><text x="88" y="150">OneDrive</text></g><g><path d="M196 30l34 17-34 17-34-17z" fill="#fff" stroke="#101b31" stroke-width="3"/><path d="M162 76l34 17 34-17" fill="none" stroke="#101b31" stroke-width="3"/><text x="196" y="112">Dropbox</text></g><g><path d="M196 122l28 15v30l-28 15-28-15v-30z" fill="#fff" stroke="#101b31" stroke-width="3"/><text x="196" y="155" fill="#17233b">Box</text></g></g><path d="M150 46C250 46 300 80 360 88M150 122C250 122 300 96 360 92M238 62C300 70 320 84 360 88M238 140C300 132 320 100 360 94" fill="none" stroke="#f2a900" stroke-width="4" stroke-linecap="round"/><g><rect x="380" y="48" width="160" height="92" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="460" cy="76" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M426 76v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="460" y="128" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">your store</text></g><g><circle cx="46" cy="22" r="13" fill="#f2a900"/><text x="46" y="27" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">1</text></g><g><circle cx="405" cy="42" r="13" fill="#f2a900"/><text x="405" y="47" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">2</text></g></svg>`,
+  lines:["Pick your provider below — <b>your choice</b>, not only Google Drive.","Name the store, sign in on the provider page.","Read + write, or read-only if you prefer."],
+  pick:0,action:"Connect",go:()=>{gotoSetup("setup-connect");selectProvider(guideProv[0])}},
+ {title:"Backup store, different account",art:`<svg viewBox="0 0 640 190" role="img"><g><rect x="40" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="115" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M81 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="115" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">main store</text><text x="115" y="139" text-anchor="middle" font-size="12" fill="#66738c">ad***15@gmail.com</text></g><path d="M215 80H300" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><path d="M288 72l12 8-12 8" fill="none" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><g><rect x="330" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="405" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M371 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="405" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">backup store</text><text x="405" y="139" text-anchor="middle" font-size="12" fill="#66738c">ba***99@outlook.com</text></g><g><path d="M565 45l34 12v28c0 22-15 36-34 44C546 121 531 107 531 85V57z" fill="#fff8e8" stroke="#f2a900" stroke-width="4"/><path d="M551 87l10 10 20-22" fill="none" stroke="#137a4a" stroke-width="5" stroke-linecap="round"/></g><g><circle cx="65" cy="40" r="13" fill="#f2a900"/><text x="65" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">1</text></g><g><circle cx="355" cy="40" r="13" fill="#f2a900"/><text x="355" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">2</text></g><g><circle cx="565" cy="35" r="13" fill="#f2a900"/><text x="565" y="40" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">3</text></g></svg>`,
+  lines:["Second store on a <b>different account</b> — a different provider is even better.","Declare both emails — shown masked, e.g. ad***15@gmail.com.","Same account = both copies at risk. The app warns you."],
+  pick:1,action:"Connect backup",go:()=>{gotoSetup("setup-connect");selectProvider(guideProv[1])}},
  {title:"Mount your drives",art:`<svg viewBox="0 0 640 190" role="img"><g><rect x="50" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="125" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M91 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="125" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">X:</text><text x="125" y="139" text-anchor="middle" font-size="12" fill="#66738c">main drive</text></g><g><rect x="255" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="330" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M296 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="330" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">Y:</text><text x="330" y="139" text-anchor="middle" font-size="12" fill="#66738c">read-only vault</text></g><g><path d="M520 45l34 12v28c0 22-15 36-34 44C501 121 486 107 486 85V57z" fill="#fff8e8" stroke="#f2a900" stroke-width="4"/><path d="M506 87l10 10 20-22" fill="none" stroke="#137a4a" stroke-width="5" stroke-linecap="round"/></g><g><circle cx="75" cy="40" r="13" fill="#f2a900"/><text x="75" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">1</text></g><g><circle cx="280" cy="40" r="13" fill="#f2a900"/><text x="280" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">2</text></g><g><circle cx="520" cy="35" r="13" fill="#f2a900"/><text x="520" y="40" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">3</text></g></svg>`,
   lines:["<b>X:</b> main drive — every store in one place (File Explorer → Virtual drive).","<b>Y:</b> backup vault — read-only, nobody can change it.","Windows needs the free WinFsp driver once."],
   action:"Set up vault",go:()=>gotoSetup("setup-backup")},
@@ -574,15 +630,18 @@ const GUIDE=[
   lines:["This PC checklist turns green, step by step.","Restore: copy files out of <b>Y:</b> — the vault itself never changes.","One account locked or one disk dead: the other copy remains."],
   action:"View checklist",go:()=>showTab("thispc")}
 ];
-let guideStep=0;
+let guideStep=0;let guideProv=["google","onedrive"];
 function renderGuide(){const g=GUIDE[guideStep];
 $("guideStepLabel").textContent="Step "+(guideStep+1)+" of 5";
 $("guideDots").querySelectorAll("i").forEach((d,i)=>d.classList.toggle("on",i<=guideStep));
 $("guideTitle").textContent=g.title;$("guideArt").innerHTML=g.art;
 $("guideLines").innerHTML=g.lines.map(l=>"<li>"+l+"</li>").join("");
+const gp=$("guideProviders");
+if(g.pick!==undefined){gp.classList.remove("hidden");gp.innerHTML=PROVIDERS.map(pr=>providerBtn(pr,"guidePick("+g.pick+",'"+pr.id+"')",guideProv[g.pick]===pr.id)).join("")}else gp.classList.add("hidden");
 $("guideBack").disabled=guideStep===0;
 $("guideNext").textContent=guideStep===4?"Finish":"Next";
-$("guideAction").textContent=g.action}
+$("guideAction").textContent=g.pick!==undefined?g.action+" "+(PROVIDERS.find(x=>x.id===guideProv[g.pick])||{}).label:g.action}
+function guidePick(slot,id){guideProv[slot]=id;renderGuide()}
 function openGuide(step){guideStep=step||0;$("guideModal").style.display="grid";renderGuide()}
 function closeGuide(){$("guideModal").style.display="none";try{localStorage.setItem("drivika-guide-seen","1")}catch(e){}}
 function guideMove(d){if(guideStep===4&&d>0){closeGuide();showTab("thispc");return}
@@ -791,7 +850,7 @@ let pickerTarget="",pickerPath="";
 function openPicker(target){pickerTarget=target;$("pickerModal").style.display="grid";pickerGo("")}
 function closePicker(){$("pickerModal").style.display="none"}
 async function pickerGo(path){try{const r=await api("/api/explore/list",{method:"POST",body:JSON.stringify({path})});
-pickerPath=path;$("pickerCrumb").innerHTML=path?("Current: <b>"+esc(path)+"</b>"):"Virtual root: local drives and every connected Drive.";
+pickerPath=path;$("pickerCrumb").innerHTML=path?("Current: <b>"+esc(path)+"</b>"):"Virtual root: local drives and every connected store.";
 $("pickerCurrent").textContent=path||"(nothing chosen yet; open a drive or Drive first)";
 const dirs=(r.items||[]).filter(it=>it.IsDir);
 $("pickerList").innerHTML=dirs.length?dirs.map(it=>{const full=it.full_path||it.Path;
@@ -910,7 +969,7 @@ $("explorePreview").innerHTML='<div style="font-size:30px">'+fileIcon(name,false
 +'<button class="btn ghost narrow" onclick="useAsPath(\''+esc(path).replace(/'/g,"\\'")+'\',\'dest\')">Use as destination</button></div>'}
 function useAsPath(path,kind){showTab("transfer");
 $(kind==="source"?"source":"dest").value=path;window.scrollTo({top:0,behavior:"smooth"})}
-$("bkDay").innerHTML=Array.from({length:28},(_,i)=>'<option value="'+(i+1)+'">Day '+(i+1)+'</option>').join("");bkFreqChange();bkModeChange();loadThisPc();loadStatus();loadAccounts();pollJobs();loadBackups();loadAgentInfo();loadAutostart();loadVault();loadDiscord();loadExploreSources();exploreGo("");const _q=new URLSearchParams(location.search);const _tab=_q.get('tab');if(_tab)gotoTab(_tab);
+$("bkDay").innerHTML=Array.from({length:28},(_,i)=>'<option value="'+(i+1)+'">Day '+(i+1)+'</option>').join("");bkFreqChange();bkModeChange();selectProvider('google');loadThisPc();loadStatus();loadAccounts();pollJobs();loadBackups();loadAgentInfo();loadAutostart();loadVault();loadDiscord();loadExploreSources();exploreGo("");const _q=new URLSearchParams(location.search);const _tab=_q.get('tab');if(_tab)gotoTab(_tab);
 const _guide=_q.get('guide');if(_guide&&_guide!=="0")openGuide(Math.min(4,Math.max(0,Number(_guide)-1)));else if(!_guide)maybeShowGuide()
 </script>
 </body>
