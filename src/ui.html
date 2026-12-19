@@ -253,9 +253,9 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
   <div class="card">
       <h2><svg class="ic"><use href="#i-transfer"/></svg>New transfer</h2>
       <label>Source</label>
-      <div class="row"><input type="text" id="source" placeholder="D:\Video  or  drive-main:Video  or  paste a Drive folder link"><button class="btn ghost narrow" onclick="openPicker('source')">Browse</button></div>
+      <div class="row"><input type="text" id="source" placeholder="main-store:Videos  or  a local folder  or  paste a Drive folder link"><button class="btn ghost narrow" onclick="openPicker('source')">Browse</button></div>
       <label>Destination</label>
-      <div class="row"><input type="text" id="dest" placeholder="drive-backup:Video  or  D:\Downloads"><button class="btn ghost narrow" onclick="openPicker('dest')">Browse</button></div>
+      <div class="row"><input type="text" id="dest" placeholder="backup-store:Videos  or  a local folder"><button class="btn ghost narrow" onclick="openPicker('dest')">Browse</button></div>
       <label>Link reader store<span class="info" tabindex="0" data-tip="When the source is a Drive folder link, choose a connected Drive to read it. A read-only Drive works.">i</span></label>
       <select id="viaRemote"><option value="">— choose a connected store —</option></select>
       <div class="row">
@@ -365,9 +365,9 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
     <div class="prov-grid" id="provGrid"></div></div>
     <div class="grid">
     <div class="card" id="form-google">
-      <h2><svg class="ic"><use href="#i-cloud"/></svg>Google Drive<span class="info" tabindex="0" data-tip="Give each Drive a short name, for example drive-main or drive-backup. Sign-in happens on Google own page; credentials stay on this machine and the app never sees your password. Google caps uploads and copies at 750 GB per account per 24 hours, including server-side Drive-to-Drive copies.">i</span></h2>
+      <h2><svg class="ic"><use href="#i-cloud"/></svg>Google Drive<span class="info" tabindex="0" data-tip="Give each Drive a short name, for example main-store or backup-store. Sign-in happens on Google own page; credentials stay on this machine and the app never sees your password. Google caps uploads and copies at 750 GB per account per 24 hours, including server-side Drive-to-Drive copies.">i</span></h2>
       <label>Store name</label>
-      <input type="text" id="remoteName" placeholder="drive-main" autocomplete="off">
+      <input type="text" id="remoteName" placeholder="main-store" autocomplete="off">
       <label>Account email<span class="info" tabindex="0" data-tip="Optional, but recommended: only a masked form (ad***15@gmail.com) and a hash are stored on this machine to detect when the main and backup stores are the same account. The full email is never stored or sent anywhere.">i</span></label>
       <input type="email" id="driveEmail" placeholder="you@gmail.com" autocomplete="off">
       <div class="row" style="margin-top:12px">
@@ -383,7 +383,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
     <div class="card hidden" id="form-cloud">
       <h2><span id="cloudTitle">Cloud</span><span class="info" tabindex="0" data-tip="Sign-in happens on the provider own page in your browser; the app never sees your password and credentials stay on this machine. OneDrive may ask you to pick your personal or business drive after sign-in.">i</span></h2>
       <label>Store name</label>
-      <input type="text" id="cloudName" placeholder="onedrive-main" autocomplete="off">
+      <input type="text" id="cloudName" placeholder="main-store" autocomplete="off">
       <label>Account email<span class="info" tabindex="0" data-tip="Optional, but recommended: only a masked form (ad***15@gmail.com) and a hash are stored on this machine to detect when the main and backup stores are the same account. The full email is never stored or sent anywhere.">i</span></label>
       <input type="email" id="cloudEmail" placeholder="you@example.com" autocomplete="off">
       <div class="row" style="margin-top:12px"><button class="btn" id="cloudConnectBtn" onclick="connectCloud()">Connect</button></div>
@@ -407,7 +407,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 <label>Discord store</label>
 <select id="dcStore" onchange="loadDiscordFiles()"><option value="">— no Discord store connected —</option></select>
 <label>File<span class="info" tabindex="0" data-tip="Browse chooses a folder; add the file name at the end of the path.">i</span></label>
-<div class="row"><input type="text" id="dcPath" placeholder="D:\Backup\archive.zip"><button class="btn ghost narrow" onclick="openPicker('dcPath')">Browse</button></div>
+<div class="row"><input type="text" id="dcPath" placeholder="Local file to store, for example archive.zip"><button class="btn ghost narrow" onclick="openPicker('dcPath')">Browse</button></div>
 
 <div class="row" style="margin-top:12px"><button class="btn" onclick="uploadDiscord()">Upload to Discord</button><button class="btn ghost narrow" onclick="loadDiscord()">Refresh list</button></div>
 <label>Files stored on Discord</label>
@@ -416,7 +416,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 <div class="card hidden" id="form-local">
       <h2><svg class="ic"><use href="#i-drive"/></svg>Local / NAS folder<span class="info" tabindex="0" data-tip="A folder on this computer, an external disk, or a NAS share you can already open (for example \\NAS\backup or /mnt/nas). No sign-in needed here; if the NAS asks for a password, sign in through your operating system first. Use it as a main store, a backup destination, or part of the combined virtual drive.">i</span></h2>
       <label>Folder</label>
-      <div class="row"><input type="text" id="localPath" placeholder="D:\Backup  or  \\NAS\backup"><button class="btn ghost narrow" onclick="openPicker('localPath')">Browse</button></div>
+      <div class="row"><input type="text" id="localPath" placeholder="Local or NAS folder"><button class="btn ghost narrow" onclick="openPicker('localPath')">Browse</button></div>
       <div class="row" style="margin-top:12px"><button class="btn" onclick="useAsPath($('localPath').value,'source')">Use as source</button><button class="btn ghost" onclick="useAsPath($('localPath').value,'dest')">Use as destination</button></div>
     </div>
 </div></div>
@@ -429,18 +429,18 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
         <select id="bkFreq" onchange="bkFreqChange()"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select>
         <select id="bkWeekday" class="hidden"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="0">Sunday</option></select>
         <select id="bkDay" class="hidden"></select>
-        <label style="margin:0;font-weight:600">Hour</label><input type="number" id="bkHour" value="2" min="0" max="23" title="Hour (Vietnam time, UTC+7)">
+        <label style="margin:0;font-weight:600">Hour</label><input type="number" id="bkHour" value="2" min="0" max="23" title="Hour, your computer time">
         <label style="margin:0;font-weight:600">Minute</label><input type="number" id="bkMinute" value="7" min="0" max="59" title="Minute">
-      </div><div class="small">Vietnam time (UTC+7). Monthly day is limited to 1–28 so every month has that day.</div></div>
+      </div><div class="small"><span id="bkTz">Your computer time</span>. Monthly day is limited to 1–28 so every month has that day.</div></div>
       <div><label>Backup type</label><select id="bkMode" onchange="bkModeChange()">
         <option value="snapshot">Snapshot versions, keeps older copies (recommended)</option>
         <option value="clone">Clone 1-to-1, destination mirrors the source</option>
         <option value="copy">Additive copy, never deletes or overwrites existing files</option>
       </select><div class="small" id="bkModeHint"></div></div>
-      <div><label>Source store, or paste a Google Drive folder link</label><div class="row"><input type="text" id="bkSource" placeholder="drive-main: or https://drive.google.com/drive/folders/…"><button class="btn ghost narrow" onclick="openPicker('bkSource')">Browse</button></div>
+      <div><label>Source store, or paste a Google Drive folder link</label><div class="row"><input type="text" id="bkSource" placeholder="main-store: or https://drive.google.com/drive/folders/…"><button class="btn ghost narrow" onclick="openPicker('bkSource')">Browse</button></div>
 <div class="row" style="margin-top:8px"><select id="bkVia"><option value="">Store used to read the link (when the source is a link)</option></select></div></div>
-      <div><label>Backup store folder (different account)</label><div class="row"><input type="text" id="bkDest" placeholder="drive-backup:MyBackup"><button class="btn ghost narrow" onclick="openPicker('bkDest')">Browse</button></div></div>
-      <div><label>Second replica, RAID-style (leave empty for one location)</label><div class="row"><input type="text" id="bkDest2" placeholder="drive-backup-2:MyBackup or another disk"><button class="btn ghost narrow" onclick="openPicker('bkDest2')">Browse</button></div>
+      <div><label>Backup store folder (different account)</label><div class="row"><input type="text" id="bkDest" placeholder="backup-store:MyBackup"><button class="btn ghost narrow" onclick="openPicker('bkDest')">Browse</button></div></div>
+      <div><label>Second replica, RAID-style (leave empty for one location)</label><div class="row"><input type="text" id="bkDest2" placeholder="second-store:MyBackup or another disk"><button class="btn ghost narrow" onclick="openPicker('bkDest2')">Browse</button></div>
       <div class="hint">Writes the same data to two independent places, so losing one still leaves the other. A different account, ideally a different provider, is best.</div></div>
     </div>
     <div class="row" style="margin-top:14px"><button class="btn narrow" onclick="saveBackup()">Save profile and enable schedule</button></div>
@@ -461,7 +461,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
     <h2><svg class="ic"><use href="#i-lock"/></svg>Backup vault</h2>
     <div class="hint">Read-only. View and copy out only.<span class="info" tabindex="0" data-tip="Mount your backup as its own separate drive that nobody can change: you and your agents can view files and copy them out, but writing, moving and deleting inside the vault are blocked. The scheduled backup itself still writes to the backup store as usual; only the vault drive is read-only.">i</span></div>
     <div class="grid" style="margin-top:6px">
-      <div><label>Backup store or folder to protect</label><div class="row"><input type="text" id="vaultSource" placeholder="drive-backup:MyBackup"><button class="btn ghost narrow" onclick="openPicker('vaultSource')">Browse</button></div></div>
+      <div><label>Backup store or folder to protect</label><div class="row"><input type="text" id="vaultSource" placeholder="backup-store:MyBackup"><button class="btn ghost narrow" onclick="openPicker('vaultSource')">Browse</button></div></div>
       <div><label>Vault drive (Windows letter, or folder on Linux/macOS)</label><input type="text" id="vaultTarget" placeholder="Y:"></div>
     </div>
     <div class="row" style="margin-top:14px">
@@ -486,9 +486,10 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
     <div class="panel-sub">Let agents help safely — locked out until you grant folders.</div>
     <div id="agentInfo" class="notice">Loading policy…</div>
     <label>1. Grant access in agent-policy.json</label>
-    <pre>{
-  "allowed_roots": ["D:\\Adam AI Working"],
-  "allowed_remotes": ["drive-main", "drive-backup"],
+    <pre id="policySample">{
+  "_comment": "Loading a sample generated for this computer…",
+  "allowed_roots": [],
+  "allowed_remotes": [],
   "allow_write": true,
   "allow_delete": false,
   "allow_sync": false,
@@ -501,9 +502,9 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 command = "Adam-Drivika.exe"
 args = ["mcp"]</pre><div class="copy-row"><button class="btn ghost narrow" onclick="copyText(document.getElementById('codexCfg').textContent,this)">Copy Codex config</button></div>
     <label>4. Or call the local HTTP API</label>
-    <pre>POST http://127.0.0.1:18766/agent/tool
+    <pre id="httpExample">POST http://127.0.0.1:18766/agent/tool
 Header: X-Agent-Token: &lt;token from agent-token.txt&gt;
-Body: {"tool":"ats_list_files","arguments":{"path":"drive-main:Video"}}</pre>
+Body: {"tool":"ats_list_files","arguments":{"path":"your-store:Folder"}}</pre>
     <div class="notice red"><b>Never expose this port. Never share the token.</b><span class="info" tabindex="0" data-tip="Agents on other machines connect only over your own Tailscale/VPN when you enable it, and stay limited by the policy.">i</span></div>
     <div class="row" style="margin-top:14px"><button class="btn ghost narrow" onclick="loadAgentInfo()">Reload policy</button></div>
   </div>
@@ -562,14 +563,7 @@ document.addEventListener("focusout",hide);
 addEventListener("scroll",hide,true);addEventListener("resize",hide)})();
 async function copyText(text,btn){try{await navigator.clipboard.writeText(text)}catch(e){const ta=document.createElement("textarea");ta.value=text;document.body.appendChild(ta);ta.select();document.execCommand("copy");ta.remove()}
 if(btn){const old=btn.textContent;btn.textContent="Copied";setTimeout(()=>btn.textContent=old,1400)}}
-const POLICY_SAMPLE=`{
-  "allowed_roots": ["D:\\\\Adam AI Working"],
-  "allowed_remotes": ["drive-main", "drive-backup"],
-  "allow_write": true,
-  "allow_delete": false,
-  "allow_sync": false,
-  "max_list_entries": 500
-}`;
+let POLICY_SAMPLE="";
 const AGENT_PROMPT=`You can use Adam Drivika through its MCP tools (ats_*). Rules:
 1. Start with ats_status and ats_policy. Only touch folders and remotes the policy allows; never ask for passwords or tokens, and never read agent-token.txt.
 2. List and inspect before you act: ats_list_files, ats_stat, ats_search, ats_size.
@@ -581,7 +575,7 @@ const DOCS=[
 {id:"quick",t:"Quick start",b:"1. Connect a main store in Setup, Connect stores. 2. Connect a backup store on a different account, ideally a different provider. 3. Mount the combined drive X: and the read-only vault Y:. 4. Schedule a snapshot backup and enable Run at startup. 5. Check Safety reaches 3/3 on This PC."},
 {id:"connect",t:"Connect stores",b:"Google Drive, OneDrive, Dropbox and Box sign in on the provider own page; the app never sees your password. Telegram uses a spare account and a private channel. Discord uses a webhook from your own private channel. Local / NAS uses a folder you can already open. Declare each account email so duplicate accounts are flagged; only a masked form and a hash are stored."},
 {id:"virtual",t:"Virtual drive X: / Y:",b:"In File Explorer, Virtual drive, tick several stores and accounts to merge them into one drive X:, one folder per store, capacity adds up. Windows needs the free WinFsp driver once. Mount the backup separately as Y:, read-only: view and copy out only, writing and deleting are blocked for you and for agents. Restore by copying from Y: to X: or a local disk."},
-{id:"backup",t:"Backup + restore",b:"Snapshot keeps the latest copy in destination/current and older versions in destination/versions, so a mistaken delete at the source does not destroy the backup. Add a second replica on a different account or provider. Sensitive files are excluded automatically. Run Verify restore weekly: it compares source with backup and downloads one sample file."},
+{id:"backup",t:"Backup + restore",b:"Snapshot keeps the latest copy in destination/current and older versions in destination/versions, so a mistaken delete at the source does not destroy the backup. Add a second replica on a different account or provider. Sensitive files are excluded automatically. Run Verify restore weekly: it compares source with backup and downloads one sample file. Schedules, snapshot version folder names (destination/versions/YYYYMMDD-HHMMSS) and logs all use your computer local time zone, shown in Setup, Backup; if you move the computer to another time zone the schedule follows the computer. Profiles saved earlier keep their chosen hour and minute, read as local time on the current computer."},
 {id:"spare",t:"Discord / Telegram spare vault",b:"Discord splits files into 19 MiB parts in your private channel with a manifest and SHA-256 checks; the webhook is a write key, never share it, and files are not encrypted in this version. Telegram stores files in a private channel of a spare account. Neither provider promises storage: second or third copy only, never your only copy."},
 {id:"storage",t:"Storage",b:"Storage manages connected online stores only: provider, masked account, role (main, backup, spare), total, used and free space reported by each provider, and connection status. Free space in one store cannot be used by another. Stores that do not report capacity, such as Telegram or Discord, are labelled instead of guessed. Local disks appear on This PC and in File Explorer only so you can pick sources and destinations. Adam Drivika focuses on data in your virtual drive and connected stores; your operating system manages local disks and installed apps, so there is no installed-software manager here."},
 {id:"agent",t:"Agent / MCP",b:"Agents connect over MCP (run the app with the mcp argument) or the local HTTP API. By default agents are locked out: agent-policy.json lists allowed folders and remotes, and write, delete and mirror sync are separate switches, all off by default. Copy the agent prompt above and paste it to your agent. Never expose the port and never share the token file."},
@@ -599,7 +593,7 @@ function showSetup(panel,btn){document.querySelectorAll(".setup-panel").forEach(
 function gotoSetup(panel){showTab("setup");showSetup(panel)}
 function modeText(){const m=$("mode").value;const box=$("modeNote");if(m==="copy"){box.className="notice green";box.innerHTML="<b>Safe copy:</b> adds and updates only, deletes nothing."}else if(m==="snapshot"){box.className="notice";box.innerHTML="<b>Snapshot:</b> latest in <code>current</code>, older versions kept."}else{box.className="notice red";box.innerHTML="<b>Mirror sync deletes</b> extra files at the destination. Dry-run first."}}
 $("mode").onchange=modeText;modeText();
-async function loadStatus(){try{const s=await api("/api/status");remotes=s.remotes||[];const bv=$("bkVia");if(bv)bv.innerHTML='<option value="">Store used to read the link (when the source is a link)</option>'+remotes.map(r=>'<option value="'+esc(r)+'">'+esc(r)+'</option>').join("");$("statusBox").innerHTML="<b>Ready</b><br>"+(s.remotes?s.remotes.length:0)+" stores connected";
+async function loadStatus(){try{const s=await api("/api/status");remotes=s.remotes||[];const bv=$("bkVia");if(bv)bv.innerHTML='<option value="">Store used to read the link (when the source is a link)</option>'+remotes.map(r=>'<option value="'+esc(r)+'">'+esc(r)+'</option>').join("");if(s.timezone)$("bkTz").textContent="Your computer time: "+s.timezone.name+" ("+s.timezone.utc_offset+")";$("statusBox").innerHTML="<b>Ready</b><br>"+(s.remotes?s.remotes.length:0)+" stores connected";
 $("remotes").innerHTML=remotes.length?remotes.map(r=>`<span class="chip">${esc(r)}: <button onclick="fillPath('source','${esc(r)}:')">as source</button><button onclick="fillPath('dest','${esc(r)}:')">as destination</button></span>`).join(""):'<span class="hint">No store connected yet.</span>';
 const via=$("viaRemote");const old=via.value;via.innerHTML='<option value="">— choose a connected store —</option>'+remotes.map(r=>`<option value="${esc(r)}">${esc(r)}:</option>`).join("");via.value=remotes.includes(old)?old:(remotes[0]||"");
 }catch(e){$("statusBox").textContent=e.message}renderSafety()}
@@ -633,7 +627,7 @@ async function connectCloud(confirmDuplicate){
  setMsg("cloudMsg",e.message.replace(/^DUPLICATE_ACCOUNT:\S+$/,"This is the same account as an existing store. A backup on the same account does not protect you if the account is locked."))}}
 
 async function connectTelegram(confirmDuplicate){try{const r=await api("/api/connect-telegram",{method:"POST",body:JSON.stringify({name:$("tgName").value,api_id:$("tgApiId").value,api_hash:$("tgApiHash").value,email:$("tgEmail").value.trim(),confirm_duplicate:!!confirmDuplicate})});alert(r.message||"Telegram connection window opened.");loadAccounts()}catch(e){if(!confirmDuplicate&&duplicateConfirmRetry(e)){connectTelegram(true);return}alert(e.message.replace(/^DUPLICATE_ACCOUNT:\S+$/,"This is the same account as an existing store. A backup on the same account does not protect you if the account is locked."))}}
-async function connectDrive(readonly,confirmDuplicate){const name=$("remoteName").value.trim();if(!name){setMsg("connectMsg","Name the Drive first, for example drive-main.");return}try{const r=await api("/api/connect",{method:"POST",body:JSON.stringify({name,readonly,email:$("driveEmail").value.trim(),confirm_duplicate:!!confirmDuplicate})});setMsg("connectMsg",r.message,true);loadAccounts()}catch(e){if(!confirmDuplicate&&duplicateConfirmRetry(e)){connectDrive(readonly,true);return}setMsg("connectMsg",e.message.replace(/^DUPLICATE_ACCOUNT:\S+$/,"This is the same account as an existing store. A backup on the same account does not protect you if the account is locked."))}}
+async function connectDrive(readonly,confirmDuplicate){const name=$("remoteName").value.trim();if(!name){setMsg("connectMsg","Name the Drive first, for example main-store.");return}try{const r=await api("/api/connect",{method:"POST",body:JSON.stringify({name,readonly,email:$("driveEmail").value.trim(),confirm_duplicate:!!confirmDuplicate})});setMsg("connectMsg",r.message,true);loadAccounts()}catch(e){if(!confirmDuplicate&&duplicateConfirmRetry(e)){connectDrive(readonly,true);return}setMsg("connectMsg",e.message.replace(/^DUPLICATE_ACCOUNT:\S+$/,"This is the same account as an existing store. A backup on the same account does not protect you if the account is locked."))}}
 
 async function connectDiscord(){try{const r=await api("/api/connect-discord",{method:"POST",body:JSON.stringify({name:$("dcName").value,webhook:$("dcWebhook").value})});$("dcWebhook").value="";setMsg("dcMsg",r.message,true);loadDiscord()}catch(e){setMsg("dcMsg",e.message)}}
 async function loadDiscord(){try{const r=await api("/api/discord/stores");const sel=$("dcStore");const old=sel.value;
@@ -708,7 +702,7 @@ const GUIDE=[
  {title:"Mount your drives",art:`<svg viewBox="0 0 640 190" role="img"><g><rect x="50" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="125" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M91 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="125" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">X:</text><text x="125" y="139" text-anchor="middle" font-size="12" fill="#66738c">main drive</text></g><g><rect x="255" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="330" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M296 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="330" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">Y:</text><text x="330" y="139" text-anchor="middle" font-size="12" fill="#66738c">read-only vault</text></g><g><path d="M520 45l34 12v28c0 22-15 36-34 44C501 121 486 107 486 85V57z" fill="#fff8e8" stroke="#f2a900" stroke-width="4"/><path d="M506 87l10 10 20-22" fill="none" stroke="#137a4a" stroke-width="5" stroke-linecap="round"/></g><g><circle cx="75" cy="40" r="13" fill="#f2a900"/><text x="75" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">1</text></g><g><circle cx="280" cy="40" r="13" fill="#f2a900"/><text x="280" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">2</text></g><g><circle cx="520" cy="35" r="13" fill="#f2a900"/><text x="520" y="40" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">3</text></g></svg>`,
   lines:["Pick <b>several stores and accounts</b> in File Explorer → Virtual drive: they merge into one <b>X:</b> drive, one folder per store, capacity adds up.","<b>Y:</b> backup vault — read-only, view and copy out only.","Windows needs the free WinFsp driver once."],
   action:"Set up vault",go:()=>gotoSetup("setup-backup")},
- {title:"Schedule backup",art:`<svg viewBox="0 0 640 190" role="img"><g><rect x="70" y="40" width="120" height="104" rx="12" fill="#fff" stroke="#dbe2ee"/><rect x="70" y="40" width="120" height="28" rx="12" fill="#101b31"/><circle cx="130" cy="106" r="24" fill="none" stroke="#f2a900" stroke-width="5"/><path d="M130 92v14l10 6" stroke="#101b31" stroke-width="4" fill="none" stroke-linecap="round"/></g><path d="M230 90H330" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><path d="M318 82l12 8-12 8" fill="none" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><g><rect x="370" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="445" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M411 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="445" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">drive-backup</text><text x="445" y="139" text-anchor="middle" font-size="12" fill="#66738c">snapshot</text></g><g><circle cx="95" cy="35" r="13" fill="#f2a900"/><text x="95" y="40" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">1</text></g><g><circle cx="395" cy="40" r="13" fill="#f2a900"/><text x="395" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">2</text></g></svg>`,
+ {title:"Schedule backup",art:`<svg viewBox="0 0 640 190" role="img"><g><rect x="70" y="40" width="120" height="104" rx="12" fill="#fff" stroke="#dbe2ee"/><rect x="70" y="40" width="120" height="28" rx="12" fill="#101b31"/><circle cx="130" cy="106" r="24" fill="none" stroke="#f2a900" stroke-width="5"/><path d="M130 92v14l10 6" stroke="#101b31" stroke-width="4" fill="none" stroke-linecap="round"/></g><path d="M230 90H330" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><path d="M318 82l12 8-12 8" fill="none" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><g><rect x="370" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="445" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M411 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="445" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">backup store</text><text x="445" y="139" text-anchor="middle" font-size="12" fill="#66738c">snapshot</text></g><g><circle cx="95" cy="35" r="13" fill="#f2a900"/><text x="95" y="40" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">1</text></g><g><circle cx="395" cy="40" r="13" fill="#f2a900"/><text x="395" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">2</text></g></svg>`,
   lines:["Setup → Backup: <b>snapshot</b> mode, day and time, plus a <b>second destination on a different account</b> (two copies, two homes).","Turn on <b>Run at startup</b> — the app lives in the tray and backs up in the background.","Snapshot keeps older versions. Run <b>Verify restore</b> weekly."],
   action:"Schedule backup",go:()=>gotoSetup("setup-backup")},
  {title:"You are protected",art:`<svg viewBox="0 0 640 190" role="img"><g><path d="M120 35l34 12v28c0 22-15 36-34 44C101 111 86 97 86 75V47z" fill="#fff8e8" stroke="#f2a900" stroke-width="4"/><path d="M106 77l10 10 20-22" fill="none" stroke="#137a4a" stroke-width="5" stroke-linecap="round"/></g><g><rect x="300" y="45" width="150" height="86" rx="14" fill="#fff" stroke="#dbe2ee"/><ellipse cx="375" cy="71" rx="34" ry="11" fill="none" stroke="#101b31" stroke-width="3"/><path d="M341 71v22c0 6 15 11 34 11s34-5 34-11" fill="none" stroke="#101b31" stroke-width="3"/><text x="375" y="121" text-anchor="middle" font-size="15" font-weight="800" fill="#17233b">Y:</text><text x="375" y="139" text-anchor="middle" font-size="12" fill="#66738c">copy out</text></g><path d="M475 80H545" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><path d="M533 72l12 8-12 8" fill="none" stroke="#f2a900" stroke-width="5" stroke-linecap="round"/><g><circle cx="120" cy="30" r="13" fill="#f2a900"/><text x="120" y="35" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">1</text></g><g><circle cx="325" cy="40" r="13" fill="#f2a900"/><text x="325" y="45" text-anchor="middle" font-size="14" font-weight="800" fill="#231600">2</text></g></svg>`,
@@ -885,6 +879,9 @@ $("capacityBox").innerHTML=h}catch(e){$("capacityBox").innerHTML='<div class="hi
 async function openPath(path){try{await api("/api/open",{method:"POST",body:JSON.stringify({path})})}catch(e){alert(e.message)}}
 async function loadAgentInfo(){try{const r=await api("/api/agent-info");const p=r.policy;
 $("agentInfo").innerHTML="<b>Current policy:</b> allowed folders: "+(p.allowed_roots.length?esc(p.allowed_roots.join(", ")):"<b>none yet, agents are locked out</b>")+"<br>Allowed remotes: "+(p.allowed_remotes.length?esc(p.allowed_remotes.join(", ")):"none")+"<br>Write: <b>"+(p.allow_write?"on":"off")+"</b> · Delete: <b>"+(p.allow_delete?"on":"off")+"</b> · Mirror sync: <b>"+(p.allow_sync?"on":"off")+"</b><br>Policy file: <code>"+esc(r.policy_path)+"</code><br>File token: <code>"+esc(r.token_path)+"</code>";
+if(r.sample_policy){POLICY_SAMPLE=r.sample_policy;$("policySample").textContent=r.sample_policy}
+const firstRemote=(remotes||[]).find(x=>x!=="adam-virtual");
+$("httpExample").textContent='POST http://127.0.0.1:18766/agent/tool\nHeader: X-Agent-Token: <token from agent-token.txt>\nBody: {"tool":"ats_list_files","arguments":{"path":"'+(firstRemote?firstRemote+":Folder":"your-store:Folder")+'"}}';
 const exe=r.mcp_command.replace(/^"|" mcp$/g,"");
 $("claudeCmd").textContent='claude mcp add adam-drivika -- "'+exe+'" mcp';
 $("codexCfg").textContent='[mcp_servers.adam-drivika]\ncommand = "'+exe.replace(/\\/g,"\\\\")+'"\nargs = ["mcp"]';

@@ -12,10 +12,13 @@ Adam Drivika lets AI agents manage files inside boundaries you set.
 
 `agent-policy.json` next to the executable is re-read on every call:
 
+The app generates a sample for your own computer in Setup, Agent / MCP: your real Downloads folder and the store names connected on that machine. The shape is:
+
 ```json
 {
-  "allowed_roots": ["D:\\Adam AI Working"],
-  "allowed_remotes": ["drive-backup"],
+  "_comment": "Generated for this computer. Change allowed_roots to any folder your agent may touch.",
+  "allowed_roots": ["<your Downloads folder>"],
+  "allowed_remotes": ["<a store connected on this computer>"],
   "allow_write": true,
   "allow_delete": false,
   "allow_sync": false,

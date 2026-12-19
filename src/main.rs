@@ -10,7 +10,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.14.0";
+const VERSION: &str = "0.15.0";
 const DEFAULT_PORT: u16 = 18766;
 
 // ---------- JSON toi thieu ----------
@@ -196,25 +196,110 @@ fn js(s: &str) -> String {
 }
 
 // ---------- Tien ich ----------
-fn now_stamp_vn() -> String {
-    // Gio Viet Nam UTC+7, khong phu thuoc thu vien timezone.
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-        + 7 * 3600;
+// Local time zone of the user's own computer, read from the operating
+// system at call time (no timezone crate): localtime_r on Linux/macOS,
+// GetTimeZoneInformation on Windows. The offset therefore follows the
+// machine setting and daylight saving time automatically.
+struct LocalTz {
+    name: String,
+    offset_secs: i64,
+}
+fn format_utc_offset(offset_secs: i64) -> String {
+    let sign = if offset_secs < 0 { "-" } else { "+" };
+    let a = offset_secs.abs();
+    if a % 3600 == 0 {
+        format!("UTC{}{}", sign, a / 3600)
+    } else {
+        format!("UTC{}{}:{:02}", sign, a / 3600, (a % 3600) / 60)
+    }
+}
+#[cfg(unix)]
+fn local_tz() -> LocalTz {
+    #[repr(C)]
+    struct Tm {
+        tm_sec: i32, tm_min: i32, tm_hour: i32, tm_mday: i32, tm_mon: i32,
+        tm_year: i32, tm_wday: i32, tm_yday: i32, tm_isdst: i32,
+        tm_gmtoff: i64,
+        tm_zone: *const std::os::raw::c_char,
+    }
+    extern "C" { fn localtime_r(timep: *const i64, result: *mut Tm) -> *mut Tm; }
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let mut tm = Tm { tm_sec:0, tm_min:0, tm_hour:0, tm_mday:0, tm_mon:0, tm_year:0, tm_wday:0, tm_yday:0, tm_isdst:0, tm_gmtoff:0, tm_zone: std::ptr::null() };
+    let ok = unsafe { !localtime_r(&now, &mut tm).is_null() };
+    let offset_secs = if ok { tm.tm_gmtoff } else { 0 };
+    // Prefer the IANA name (Asia/Ho_Chi_Minh) from TZ or /etc/localtime;
+    // fall back to the abbreviation (ICT, CET, EST...) from the OS.
+    let mut name = String::new();
+    if let Ok(tz) = std::env::var("TZ") {
+        let t = tz.trim().trim_start_matches(':');
+        if t.contains('/') { name = t.to_string(); }
+    }
+    if name.is_empty() {
+        if let Ok(target) = fs::read_link("/etc/localtime") {
+            let t = target.to_string_lossy().replace('\\', "/");
+            if let Some(idx) = t.find("zoneinfo/") {
+                name = t[idx + "zoneinfo/".len()..].to_string();
+            }
+        }
+    }
+    if name.is_empty() && ok && !tm.tm_zone.is_null() {
+        name = unsafe { std::ffi::CStr::from_ptr(tm.tm_zone) }.to_string_lossy().to_string();
+    }
+    if name.is_empty() { name = format_utc_offset(offset_secs); }
+    LocalTz { name, offset_secs }
+}
+#[cfg(windows)]
+fn local_tz() -> LocalTz {
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct SystemTimeW { year: u16, month: u16, day_of_week: u16, day: u16, hour: u16, minute: u16, second: u16, milliseconds: u16 }
+    #[repr(C)]
+    struct TimeZoneInformation {
+        bias: i32,
+        standard_name: [u16; 32],
+        standard_date: SystemTimeW,
+        standard_bias: i32,
+        daylight_name: [u16; 32],
+        daylight_date: SystemTimeW,
+        daylight_bias: i32,
+    }
+    extern "system" { fn GetTimeZoneInformation(tzi: *mut TimeZoneInformation) -> u32; }
+    let empty = SystemTimeW { year:0, month:0, day_of_week:0, day:0, hour:0, minute:0, second:0, milliseconds:0 };
+    let mut tzi = TimeZoneInformation { bias:0, standard_name:[0;32], standard_date:empty, standard_bias:0, daylight_name:[0;32], daylight_date:empty, daylight_bias:0 };
+    let kind = unsafe { GetTimeZoneInformation(&mut tzi) };
+    // kind: 1 = standard time, 2 = daylight saving time, 0/other = unknown.
+    let extra = if kind == 2 { tzi.daylight_bias } else { tzi.standard_bias };
+    let offset_secs = -((tzi.bias + extra) as i64) * 60;
+    let raw = if kind == 2 { &tzi.daylight_name } else { &tzi.standard_name };
+    let end = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
+    let mut name = String::from_utf16_lossy(&raw[..end]).trim().to_string();
+    if name.is_empty() { name = format_utc_offset(offset_secs); }
+    LocalTz { name, offset_secs }
+}
+#[cfg(not(any(unix, windows)))]
+fn local_tz() -> LocalTz { LocalTz { name: "UTC".to_string(), offset_secs: 0 } }
+fn timezone_json() -> String {
+    let tz = local_tz();
+    format!("{{\"name\":{},\"offset_secs\":{},\"utc_offset\":{}}}", js(&tz.name), tz.offset_secs, js(&format_utc_offset(tz.offset_secs)))
+}
+// Pure conversion so tests can check any offset: returns
+// (stamp YYYYMMDD-HHMMSS, date YYYYMMDD, hour, minute, weekday 0=Sun, day).
+fn local_parts(epoch_secs: i64, offset_secs: i64) -> (String, String, i64, i64, i64, i64) {
+    let secs = epoch_secs + offset_secs;
     let days = secs.div_euclid(86400);
     let rem = secs.rem_euclid(86400);
     let (y, m, d) = civil_from_days(days);
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        y,
-        m,
-        d,
-        rem / 3600,
-        (rem % 3600) / 60,
-        rem % 60
-    )
+    let stamp = format!("{:04}{:02}{:02}-{:02}{:02}{:02}", y, m, d, rem / 3600, (rem % 3600) / 60, rem % 60);
+    let date = format!("{:04}{:02}{:02}", y, m, d);
+    let weekday = (days + 4).rem_euclid(7); // 1970-01-01 was a Thursday
+    (stamp, date, rem / 3600, (rem % 3600) / 60, weekday, d as i64)
+}
+fn now_epoch_secs() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+fn now_stamp_local() -> String {
+    // Snapshot version folders and logs are named in local computer time.
+    local_parts(now_epoch_secs(), local_tz().offset_secs).0
 }
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
     // Thuat toan Howard Hinnant, z = so ngay tu 1970-01-01.
@@ -461,7 +546,7 @@ fn finish_transfer_args(
     args.push(source.clone());
     args.push(final_dest);
     if mode == "snapshot" {
-        let backup = join_path(&dest, &format!("versions/{}", now_stamp_vn()));
+        let backup = join_path(&dest, &format!("versions/{}", now_stamp_local()));
         args.push(format!("--backup-dir={}", backup));
     }
     if checksum {
@@ -537,7 +622,7 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
         }
         let log_path = shared
             .log_dir
-            .join(format!("job-{}-{}.log", now_stamp_vn(), idx + 1));
+            .join(format!("job-{}-{}.log", now_stamp_local(), idx + 1));
         let args = match build_job_args(&inputs[idx]) {
             Ok(a) => a,
             Err(e) => {
@@ -756,12 +841,13 @@ fn status_json(shared: &Shared) -> String {
         .map(|t| t.lines().last().unwrap_or("").trim().to_string())
         .unwrap_or_default();
     format!(
-        "{{\"ok\":true,\"version\":{},\"rclone\":{},\"rclone_path\":{},\"config_path\":{},\"os\":{},\"remotes\":[{}]}}",
+        "{{\"ok\":true,\"version\":{},\"rclone\":{},\"rclone_path\":{},\"config_path\":{},\"os\":{},\"timezone\":{},\"remotes\":[{}]}}",
         js(VERSION),
         js(&version),
         js(&shared.rclone.to_string_lossy()),
         js(&config),
         js(std::env::consts::OS),
+        timezone_json(),
         remotes.iter().map(|r| js(r)).collect::<Vec<_>>().join(",")
     )
 }
@@ -805,7 +891,7 @@ fn connect_drive(shared: &Shared, body: &Json) -> Result<String, String> {
         || name.len() > 40
         || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
-        return Err("Drive names may only contain plain letters, digits, hyphens or underscores. Example: drive-main, drive-backup.".to_string());
+        return Err("Drive names may only contain plain letters, digits, hyphens or underscores. Example: main-store, backup-store.".to_string());
     }
     if list_remotes(&shared.rclone).iter().any(|r| r.eq_ignore_ascii_case(&name)) {
         return Err(format!("A Drive named “{}” already exists. Choose another name.", name));
@@ -874,7 +960,7 @@ fn connect_cloud(shared: &Shared, body: &Json) -> Result<String, String> {
         || name.len() > 40
         || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
-        return Err("Store names may only contain plain letters, digits, hyphens or underscores. Example: onedrive-main, dropbox-backup.".to_string());
+        return Err("Store names may only contain plain letters, digits, hyphens or underscores. Example: main-store, backup-store.".to_string());
     }
     if list_remotes(&shared.rclone).iter().any(|r| r.eq_ignore_ascii_case(&name)) {
         return Err(format!("A store named \u{201c}{}\u{201d} already exists. Choose another name.", name));
@@ -1301,7 +1387,7 @@ fn declare_account_email(shared: &Shared, remote: &str, email: &str) -> Result<(
         masked_email: mask_email(email),
         email_hash: sha256_hex(normalize_email(email).as_bytes()),
         role,
-        updated_at: now_stamp_vn(),
+        updated_at: now_stamp_local(),
     };
     match accounts.iter_mut().find(|a| a.name.eq_ignore_ascii_case(remote)) {
         Some(old) => *old = rec,
@@ -1449,7 +1535,7 @@ fn connect_discord(shared: &Shared, body: &Json) -> Result<String, String> {
     if stores.iter().any(|a| a.name.eq_ignore_ascii_case(&name)) {
         return Err(format!("A Discord store named “{}” already exists. Choose another name.", name));
     }
-    let store = DiscordStore { name: name.clone(), webhook, created_at: now_stamp_vn() };
+    let store = DiscordStore { name: name.clone(), webhook, created_at: now_stamp_local() };
     let shown = discord_store_json(&store);
     stores.push(store);
     save_discord_stores(shared, &stores)?;
@@ -1657,7 +1743,7 @@ fn discord_upload(shared: &Shared, body: &Json) -> Result<String, String> {
     let file_name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".to_string());
     let size = fs::metadata(&path).map_err(|e| e.to_string())?.len();
     let whole_sha = sha256_file(&path)?;
-    let tmp = std::env::temp_dir().join(format!("adam-drivika-discord-{}-{}", std::process::id(), now_stamp_vn()));
+    let tmp = std::env::temp_dir().join(format!("adam-drivika-discord-{}-{}", std::process::id(), now_stamp_local()));
     let part_paths = split_file_to_parts(&path, &tmp, DISCORD_CHUNK_SIZE)?;
     let total = part_paths.len();
     let mut parts: Vec<DiscordPart> = Vec::new();
@@ -1686,7 +1772,7 @@ fn discord_upload(shared: &Shared, body: &Json) -> Result<String, String> {
     }
     let mut entry = DiscordFile {
         store: store.name.clone(), name: file_name.clone(), size, sha256: whole_sha,
-        uploaded_at: now_stamp_vn(), manifest_message_id: String::new(), parts,
+        uploaded_at: now_stamp_local(), manifest_message_id: String::new(), parts,
     };
     // Post the manifest to the channel too, so the file can be rebuilt even
     // if this machine and its local manifest are lost.
@@ -1735,7 +1821,7 @@ fn discord_download(shared: &Shared, body: &Json) -> Result<String, String> {
         }
     }
     let partial = PathBuf::from(format!("{}.partial", dest.to_string_lossy()));
-    let tmp = std::env::temp_dir().join(format!("adam-drivika-discord-dl-{}-{}", std::process::id(), now_stamp_vn()));
+    let tmp = std::env::temp_dir().join(format!("adam-drivika-discord-dl-{}-{}", std::process::id(), now_stamp_local()));
     fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let mut sorted = entry.parts.clone();
     sorted.sort_by_key(|p| p.index);
@@ -1827,7 +1913,7 @@ fn handle_api(shared: &Arc<Shared>, method: &str, path: &str, query: &str, body_
         ("POST", "/api/scan") => {
             let p = body.get("path").map(|v| v.as_str()).unwrap_or("").trim().to_string();
             if p.is_empty() {
-                Err("Enter a local path or remote:path, for example C:\\Users or drive-main:Folder.".to_string())
+                Err("Enter a local path or remote:path, for example a local folder path or main-store:Folder.".to_string())
             } else if is_remote_path(&p) {
                 scan_remote(shared, &p)
             } else {
@@ -2236,7 +2322,7 @@ fn save_backup_profile(shared: &Shared, body: &Json) -> Result<String, String> {
         return Err("Fill in the profile name, source Drive and backup Drive folder.".to_string());
     }
     if dest_is_root(&dest) {
-        return Err("Blocked: the backup folder cannot be a Drive root. Example: drive-backup:MyBackup.".to_string());
+        return Err("Blocked: the backup folder cannot be a Drive root. Example: backup-store:MyBackup.".to_string());
     }
     let hour = body.get("hour").map(|v| v.as_f64() as i64).unwrap_or(2).clamp(0, 23);
     let minute = body.get("minute").map(|v| v.as_f64() as i64).unwrap_or(7).clamp(0, 59);
@@ -2264,7 +2350,7 @@ fn save_backup_profile(shared: &Shared, body: &Json) -> Result<String, String> {
     profiles.retain(|p| profile_field(p, "name") != name);
     profiles.push(profile);
     backup_save_all(shared, &profiles)?;
-    Ok(format!("{{\"ok\":true,\"message\":{}}}", js(&format!("Backup profile “{}” saved; it runs at {:02}:{:02} Vietnam time (UTC+7) on the chosen schedule while the app is open.", name, hour, minute))))
+    Ok(format!("{{\"ok\":true,\"message\":{}}}", js(&format!("Backup profile “{}” saved; it runs at {:02}:{:02} your computer time ({}) on the chosen schedule while the app is open.", name, hour, minute, { let tz = local_tz(); format!("{} {}", tz.name, format_utc_offset(tz.offset_secs)) }))))
 }
 fn delete_backup_profile(shared: &Shared, body: &Json) -> Result<String, String> {
     let name = profile_field(body, "name");
@@ -2324,7 +2410,7 @@ fn start_backup_job(shared: &Arc<Shared>, profile: &Json) -> Result<String, Stri
         jobs.push(job2);
     }
     let name = profile_field(profile, "name");
-    let stamp = now_stamp_vn();
+    let stamp = now_stamp_local();
     update_profile_fields(shared, &name, &[("last_run", &stamp), ("last_result", "running")]);
     let shared2 = shared.clone();
     std::thread::spawn(move || {
@@ -2376,7 +2462,7 @@ fn verify_backup(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
     let restore_msg = if sample.is_empty() {
         "no file in the backup yet to test-restore".to_string()
     } else {
-        let dir = shared.log_dir.join("restore-test").join(now_stamp_vn());
+        let dir = shared.log_dir.join("restore-test").join(now_stamp_local());
         let _ = fs::create_dir_all(&dir);
         let target = dir.join(sample.rsplit('/').next().unwrap_or("file-mau"));
         match run_capture(&shared.rclone, &["copyto", &format!("{}/{}", current, sample), &target.to_string_lossy()]) {
@@ -2388,34 +2474,24 @@ fn verify_backup(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
         }
     };
     let result = format!("{}; {}", check_msg, restore_msg);
-    update_profile_fields(shared, &name, &[("last_verify", &now_stamp_vn()), ("verify_result", &result)]);
+    update_profile_fields(shared, &name, &[("last_verify", &now_stamp_local()), ("verify_result", &result)]);
     Ok(format!("{{\"ok\":true,\"message\":{}}}", js(&result)))
 }
-fn vn_hhmm() -> (String, i64, i64) {
-    let stamp = now_stamp_vn();
-    let date = stamp[..8].to_string();
-    let hour: i64 = stamp[9..11].parse().unwrap_or(0);
-    let minute: i64 = stamp[11..13].parse().unwrap_or(0);
-    (date, hour, minute)
-}
-fn vn_weekday_and_day() -> (i64, i64) {
-    // Thu trong tuan: 0=Chu nhat..6=Thu bay, va ngay trong thang, gio Viet Nam.
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0) + 7 * 3600;
-    let days = secs.div_euclid(86400);
-    let weekday = (days + 4).rem_euclid(7); // 1970-01-01 la Thu nam
-    let (_, _, day) = civil_from_days(days);
-    (weekday, day as i64)
+fn local_schedule_now() -> (String, i64, i64, i64, i64) {
+    // (date, hour, minute, weekday 0=Sunday..6=Saturday, day of month),
+    // all in the local time zone of this computer.
+    let (_, date, hour, minute, weekday, day) = local_parts(now_epoch_secs(), local_tz().offset_secs);
+    (date, hour, minute, weekday, day)
 }
 fn backup_scheduler(shared: Arc<Shared>) {
     loop {
         std::thread::sleep(Duration::from_secs(30));
-        let (today, hour, minute) = vn_hhmm();
+        let (today, hour, minute, weekday, day) = local_schedule_now();
         for profile in backup_profiles(&shared) {
             if !profile.get("enabled").map(|v| v.as_bool()).unwrap_or(false) { continue; }
             let ph = profile.get("hour").map(|v| v.as_f64() as i64).unwrap_or(2);
             let pm = profile.get("minute").map(|v| v.as_f64() as i64).unwrap_or(7);
             let last = profile_field(&profile, "last_run");
-            let (weekday, day) = vn_weekday_and_day();
             let freq = profile_field(&profile, "freq");
             let due_day = match freq.as_str() {
                 "weekly" => weekday == profile.get("weekday").map(|v| v.as_f64() as i64).unwrap_or(1),
@@ -2847,7 +2923,7 @@ fn mount_vault(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
     let source = body.get("source").map(|v| v.as_str()).unwrap_or("").trim().to_string();
     let mut target = body.get("target").map(|v| v.as_str()).unwrap_or("").trim().to_string();
     if source.is_empty() {
-        return Err("Choose the backup store or folder to protect as the vault, for example drive-backup:MyBackup.".to_string());
+        return Err("Choose the backup store or folder to protect as the vault, for example backup-store:MyBackup.".to_string());
     }
     if target.is_empty() {
         target = if cfg!(windows) {
@@ -3050,7 +3126,7 @@ fn ensure_agent_files(exe_dir: &Path) -> (PathBuf, PathBuf, String) {
     if !policy_path.exists() {
         let _ = fs::write(
             &policy_path,
-            "{\n  \"_huong_dan\": \"Chi cac thu muc/remote ghi o day agent moi cham duoc. Vi du allowed_roots: [\\\"D:\\\\\\\\Adam AI Working\\\"] , allowed_remotes: [\\\"drive-chinh\\\"] . allow_write cho Copy/Mkdir/Move, allow_delete cho xoa, allow_sync cho Sync guong that. Mac dinh tat het.\",\n  \"allowed_roots\": [],\n  \"allowed_remotes\": [],\n  \"allow_write\": false,\n  \"allow_delete\": false,\n  \"allow_sync\": false,\n  \"max_list_entries\": 500\n}\n",
+            "{\n  \"_comment\": \"Agents may only touch the folders and remotes listed here. See Setup, Agent / MCP in the app for a sample generated for this computer. allow_write allows Copy/Mkdir/Move, allow_delete allows delete, allow_sync allows real mirror sync. All off by default.\",\n  \"allowed_roots\": [],\n  \"allowed_remotes\": [],\n  \"allow_write\": false,\n  \"allow_delete\": false,\n  \"allow_sync\": false,\n  \"max_list_entries\": 500\n}\n",
         );
     }
     let token = match fs::read_to_string(&token_path) {
@@ -3151,7 +3227,7 @@ fn authorize_path(policy: &AgentPolicy, path: &str) -> Result<(), String> {
         ));
     }
     if !is_absolute_local(path) {
-        return Err("Agents only accept absolute local paths, for example D:\\Folder or /home/user/folder.".to_string());
+        return Err("Agents only accept absolute local paths, for example a full folder path on this computer.".to_string());
     }
     let key = path_compare_key(path);
     for root in &policy.allowed_roots {
@@ -3169,7 +3245,7 @@ fn audit_agent(shared: &Shared, tool: &str, args: &Json, ok: bool, note: &str) {
     let _ = fs::create_dir_all(&shared.log_dir);
     let line = format!(
         "{} tool={} ok={} args={} note={}\n",
-        now_stamp_vn(),
+        now_stamp_local(),
         tool,
         ok,
         json_compact(args),
@@ -3509,17 +3585,50 @@ fn run_mcp(shared: Arc<Shared>) {
         let _ = writer.flush();
     }
 }
+fn home_dir_path() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+}
+fn policy_sample_json(shared: &Shared) -> String {
+    // Sample generated for THIS computer: the user's real Downloads folder
+    // (or home folder) and the store names actually connected here.
+    let root = home_dir_path().and_then(|home| {
+        let downloads = home.join("Downloads");
+        if downloads.is_dir() { Some(downloads) } else { Some(home) }
+    });
+    let roots = match &root {
+        Some(r) => format!("[{}]", js(&r.to_string_lossy())),
+        None => "[]".to_string(),
+    };
+    let remotes: Vec<String> = list_remotes(&shared.rclone)
+        .into_iter()
+        .filter(|r| r != "adam-virtual")
+        .collect();
+    let remotes_json = format!("[{}]", remotes.iter().map(|r| js(r)).collect::<Vec<_>>().join(", "));
+    let note = if remotes.is_empty() {
+        "Generated for this computer. allowed_roots is your own Downloads folder; change it to any folder your agent may touch. No store is connected yet: connect one in Setup, Connect stores, then add its name to allowed_remotes."
+    } else {
+        "Generated for this computer. allowed_roots is your own Downloads folder; change it to any folder your agent may touch. allowed_remotes lists the stores connected on this computer; remove any your agent should not touch."
+    };
+    format!(
+        "{{\n  \"_comment\": {},\n  \"allowed_roots\": {},\n  \"allowed_remotes\": {},\n  \"allow_write\": true,\n  \"allow_delete\": false,\n  \"allow_sync\": false,\n  \"max_list_entries\": 500\n}}",
+        js(note), roots, remotes_json
+    )
+}
 fn agent_info_json(shared: &Shared) -> String {
     let policy = load_policy(shared);
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|_| "Adam-Drivika.exe".to_string());
     format!(
-        "{{\"ok\":true,\"policy_path\":{},\"token_path\":{},\"policy\":{},\"mcp_command\":{},\"http_endpoint\":\"POST /agent/tool with header X-Agent-Token\",\"tools\":{}}}",
+        "{{\"ok\":true,\"policy_path\":{},\"token_path\":{},\"policy\":{},\"mcp_command\":{},\"http_endpoint\":\"POST /agent/tool with header X-Agent-Token\",\"sample_policy\":{},\"tools\":{}}}",
         js(&shared.policy_path.to_string_lossy()),
         js(&shared.agent_token_path.to_string_lossy()),
         policy_json(&policy),
         js(&format!("\"{}\" mcp", exe)),
+        js(&policy_sample_json(shared)),
         agent_tools_list_json()
     )
 }
@@ -3584,12 +3693,12 @@ mod tests {
     #[test]
     fn agent_policy_chan_ngoai_vung() {
         let mut p = AgentPolicy::default();
-        p.allowed_roots = vec!["D:\\Adam AI Working".to_string(), "/tmp/ats".to_string()];
+        p.allowed_roots = vec!["D:\\Work Files".to_string(), "/tmp/ats".to_string()];
         p.allowed_remotes = vec!["drive-chinh".to_string()];
-        assert!(authorize_path(&p, "D:\\Adam AI Working\\Video\\a.mp4").is_ok());
-        assert!(authorize_path(&p, "d:\\adam ai working\\video").is_ok());
-        assert!(authorize_path(&p, "D:\\Adam AI Working2\\a.mp4").is_err());
-        assert!(authorize_path(&p, "D:\\Adam AI Working\\..\\Windows").is_err());
+        assert!(authorize_path(&p, "D:\\Work Files\\Video\\a.mp4").is_ok());
+        assert!(authorize_path(&p, "d:\\work files\\video").is_ok());
+        assert!(authorize_path(&p, "D:\\Work Files2\\a.mp4").is_err());
+        assert!(authorize_path(&p, "D:\\Work Files\\..\\Windows").is_err());
         assert!(authorize_path(&p, "/tmp/ats/sub/a.txt").is_ok());
         assert!(authorize_path(&p, "/tmp/ats2/a.txt").is_err());
         assert!(authorize_path(&p, "drive-chinh:Video").is_ok());
@@ -3634,14 +3743,14 @@ mod tests {
     }
     #[test]
     fn vault_blocks_writes_but_not_siblings() {
-        let src = "drive-backup:MyBackup";
+        let src = "backup-store:MyBackup";
         let tgt = "Y:";
-        assert!(path_in_vault("drive-backup:MyBackup/current/a.txt", src, tgt));
-        assert!(path_in_vault("DRIVE-BACKUP:mybackup", src, tgt));
+        assert!(path_in_vault("backup-store:MyBackup/current/a.txt", src, tgt));
+        assert!(path_in_vault("BACKUP-STORE:mybackup", src, tgt));
         assert!(path_in_vault("Y:\\current\\a.txt", src, tgt));
         assert!(path_in_vault("y:", src, tgt));
-        assert!(!path_in_vault("drive-backup:MyBackup2/a.txt", src, tgt));
-        assert!(!path_in_vault("drive-backup:Other", src, tgt));
+        assert!(!path_in_vault("backup-store:MyBackup2/a.txt", src, tgt));
+        assert!(!path_in_vault("backup-store:Other", src, tgt));
         assert!(!path_in_vault("/home/user/AdamDrivikaVault2/a.txt", "/home/user/AdamDrivikaVault", ""));
         assert!(path_in_vault("/home/user/AdamDrivikaVault/a.txt", "/home/user/AdamDrivikaVault", ""));
     }
@@ -3714,6 +3823,32 @@ mod tests {
     fn ngay_thang() {
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(civil_from_days(20440), (2025, 12, 18));
+    }
+    #[test]
+    fn local_parts_follow_timezone_offset() {
+        // 2026-12-19T15:38:59Z, a Saturday.
+        let epoch = 1797694739;
+        let (stamp, date, hour, minute, weekday, day) = local_parts(epoch, 7 * 3600);
+        assert_eq!(stamp, "20261219-223859");
+        assert_eq!(date, "20261219");
+        assert_eq!((hour, minute, weekday, day), (22, 38, 6, 19));
+        // Same instant in UTC-5 is still Saturday morning.
+        let (stamp, _, hour, _, weekday, day) = local_parts(epoch, -5 * 3600);
+        assert_eq!(stamp, "20261219-103859");
+        assert_eq!((hour, weekday, day), (10, 6, 19));
+        // UTC+14 crosses into Sunday 20th; UTC-12 is still Saturday 03:38.
+        let (_, date, hour, _, weekday, day) = local_parts(epoch, 14 * 3600);
+        assert_eq!((date.as_str(), hour, weekday, day), ("20261220", 5, 0, 20));
+        let (_, date, hour, _, weekday, day) = local_parts(epoch, -12 * 3600);
+        assert_eq!((date.as_str(), hour, weekday, day), ("20261219", 3, 6, 19));
+        // Half-hour offset (India UTC+5:30).
+        let (stamp, _, _, minute, _, _) = local_parts(epoch, 5 * 3600 + 1800);
+        assert_eq!(stamp, "20261219-210859");
+        assert_eq!(minute, 8);
+        assert_eq!(format_utc_offset(7 * 3600), "UTC+7");
+        assert_eq!(format_utc_offset(-5 * 3600), "UTC-5");
+        assert_eq!(format_utc_offset(5 * 3600 + 1800), "UTC+5:30");
+        assert_eq!(format_utc_offset(0), "UTC+0");
     }
     #[test]
     fn cloud_providers_are_whitelisted() {
