@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adam Drivika</title>
+<style>
+:root{--bg:#eef2f7;--card:#fff;--ink:#17233b;--muted:#66738c;--line:#dbe2ee;--amber:#f2a900;--amber2:#b97e14;--navy:#101b31;--ok:#137a4a;--bad:#b42318;--warn:#9a6700;--soft:#f6f8fc}
+*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:15px}
+header{background:linear-gradient(120deg,var(--navy),#1d2f52);color:#fff;padding:20px 28px;display:flex;justify-content:space-between;gap:20px;align-items:center;flex-wrap:wrap}
+.brand{display:flex;gap:14px;align-items:center}.mark{width:46px;height:46px;border-radius:13px;background:var(--amber);display:grid;place-items:center;font-weight:900;color:#231600;font-size:22px}
+h1{margin:0;font-size:24px;letter-spacing:.2px}.sub{color:#c7d2e8;margin-top:3px}.pill{display:inline-block;padding:5px 10px;border-radius:999px;background:#ffffff22;border:1px solid #ffffff33;font-size:13px;margin-left:8px}
+nav{display:flex;gap:8px;padding:16px 28px 0;flex-wrap:wrap}nav button{border:1px solid var(--line);background:#fff;padding:10px 18px;border-radius:999px;font-weight:700;cursor:pointer;color:var(--ink)}nav button.active{background:var(--navy);color:#fff;border-color:var(--navy)}
+main{padding:18px 28px 34px;max-width:1380px;margin:auto}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}@media(max-width:900px){.grid{grid-template-columns:1fr}header,main,nav{padding-left:16px;padding-right:16px}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 8px 26px #17233b12;margin-bottom:18px}
+.card h2{margin:0 0 6px;font-size:19px}.hint{color:var(--muted);line-height:1.5}.small{font-size:13px;color:var(--muted)}
+label{display:block;font-weight:700;margin:14px 0 6px}input[type=text],input[type=number],select{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:11px;font-size:15px;background:#fff;color:var(--ink)}
+input:focus,select:focus{outline:2px solid #f2a90066;border-color:var(--amber)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1}.row .narrow{flex:0 0 auto}
+button.btn{border:0;border-radius:11px;padding:11px 16px;font-weight:800;cursor:pointer;background:var(--amber);color:#231600}button.btn:hover{background:#e7ad3f}
+button.dark{background:var(--navy);color:#fff}button.ghost{background:#fff;border:1px solid var(--line);color:var(--ink)}button.danger{background:#fdecea;color:var(--bad);border:1px solid #f3c2bd}
+button:disabled{opacity:.5;cursor:not-allowed}.checks{display:flex;gap:16px;flex-wrap:wrap;margin-top:14px}.checks label{display:flex;gap:7px;align-items:center;font-weight:600;margin:0}
+.chip{display:inline-flex;gap:8px;align-items:center;background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:6px 8px 6px 12px;margin:4px 6px 4px 0;font-weight:700}
+.chip button{border:0;background:#fff;border:1px solid var(--line);border-radius:999px;padding:3px 8px;cursor:pointer;font-size:12px}
+.queue-item{display:flex;justify-content:space-between;gap:12px;border:1px solid var(--line);border-radius:13px;padding:12px 14px;margin-top:10px;background:var(--soft);word-break:break-all}
+.badge{font-size:12px;font-weight:900;padding:3px 8px;border-radius:999px;background:#e8edf6;white-space:nowrap}.badge.ok{background:#e2f4ea;color:var(--ok)}.badge.bad{background:#fdecea;color:var(--bad)}.badge.run{background:#fff3d6;color:var(--warn)}
+pre{background:#0d1526;color:#d7e3f8;border-radius:14px;padding:16px;min-height:180px;max-height:420px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-family:Consolas,"JetBrains Mono",monospace;font-size:13px;line-height:1.5}
+.notice{border-left:4px solid var(--amber);background:#fff8e8;padding:12px 14px;border-radius:10px;line-height:1.55;margin-top:14px}
+.notice.red{border-color:var(--bad);background:#fff1f0}.notice.green{border-color:var(--ok);background:#ecf8f1}
+table{width:100%;border-collapse:collapse;margin-top:14px}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-size:13px}
+.bar{height:8px;background:#e8edf6;border-radius:99px;overflow:hidden;min-width:90px}.bar i{display:block;height:100%;background:var(--amber)}
+.treemap{display:flex;flex-wrap:wrap;gap:4px;margin-top:16px}.tile{border-radius:10px;color:#fff;padding:10px;min-height:74px;overflow:hidden;font-weight:700;font-size:13px;line-height:1.35;word-break:break-word}.tile span{display:block;font-weight:500;opacity:.92}
+.hidden{display:none}.msg{margin-top:12px;font-weight:700}.msg.err{color:var(--bad)}.msg.ok{color:var(--ok)}
+#powerBanner{background:#fff3d6;border:1px solid #ecd28a;border-radius:14px;padding:16px;margin-bottom:18px;font-weight:800}
+footer{color:var(--muted);line-height:1.6;padding:0 28px 28px;max-width:1380px;margin:auto}
+code{background:#eef2f7;padding:2px 6px;border-radius:6px}
+
+.xp{display:grid;grid-template-columns:210px minmax(0,1fr) 300px;gap:0;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#fff;min-height:620px}
+@media(max-width:1100px){.xp{grid-template-columns:180px minmax(0,1fr)}.xp-prev{display:none}}
+@media(max-width:700px){.xp{grid-template-columns:1fr}.xp-side{display:none}}
+.xp-side{background:#f7f9fc;border-right:1px solid var(--line);padding:14px 10px;overflow:auto}
+.xp-side h4{margin:14px 8px 6px;font-size:12px;letter-spacing:.06em;color:var(--muted);text-transform:uppercase}
+.xp-side h4:first-child{margin-top:0}
+.xp-nav{display:flex;gap:9px;align-items:center;padding:8px 10px;border-radius:9px;cursor:pointer;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.xp-nav:hover{background:#eef2f9}.xp-nav.on{background:#f3e3bd}
+.xp-main{display:flex;flex-direction:column;min-width:0}
+.xp-bar{display:flex;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.xp-bar .icobtn{border:1px solid var(--line);background:#fff;border-radius:9px;width:38px;height:38px;cursor:pointer;font-size:16px;flex:0 0 auto}
+.xp-crumb{flex:1;min-width:180px;display:flex;align-items:center;gap:2px;border:1px solid var(--line);border-radius:10px;padding:7px 10px;overflow:hidden;white-space:nowrap;background:#fff}
+.xp-crumb b{cursor:pointer;padding:2px 5px;border-radius:6px}.xp-crumb b:hover{background:#f3e3bd}
+.xp-crumb span{color:var(--muted)}
+.xp-search{flex:0 1 220px}
+.xp-tools{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.xp-tools .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.xp-tools .seg button{border:0;background:#fff;padding:8px 14px;cursor:pointer;font-weight:700}
+.xp-tools .seg button.on{background:var(--navy);color:#fff}
+.xp-body{flex:1;overflow:auto;padding:8px 16px 20px;max-height:640px}
+.xp-group{margin:16px 0 8px;font-weight:800;display:flex;align-items:center;gap:8px}
+.xp-group:after{content:"";flex:1;border-top:1px solid var(--line)}
+.xp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
+.xp-tile{padding:12px 8px 10px;border-radius:12px;text-align:center;cursor:pointer;border:1px solid transparent}
+.xp-tile:hover{background:#f4f7fc}.xp-tile.sel{background:#fdf3dc;border-color:#ecd28a}
+.xp-thumb{height:64px;display:grid;place-items:center;font-size:46px;line-height:1}
+.xp-thumb img{max-width:100%;max-height:64px;border-radius:6px;object-fit:contain}
+.xp-name{font-size:13px;line-height:1.3;margin-top:7px;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.xp-meta{font-size:11px;color:var(--muted);margin-top:3px}
+.xp-row{display:flex;gap:12px;align-items:center;padding:8px 10px;border-radius:10px;cursor:pointer}
+.xp-row:hover{background:#f4f7fc}.xp-row.sel{background:#fdf3dc}
+.xp-row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.xp-prev{border-left:1px solid var(--line);padding:16px;overflow:auto;background:#fbfcfe}
+.xp-status{padding:9px 14px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div>
+    <img id="logoData" alt="Adam Drivika" style="width:52px;height:52px;border-radius:14px;vertical-align:middle;margin-right:12px" src="data:image/png;base64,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"><h1 style="display:inline-block;vertical-align:middle">Adam Drivika <span class="pill">__VERSION__ nội bộ</span></h1>
+    <div class="sub">Chuyển file máy tính ⇄ Google Drive và các kho lưu trữ · Văn phòng AI</div>
+  </div></div>
+  <div id="statusBox" class="small" style="color:#dbe5f7;text-align:right">Đang kiểm tra kết nối…</div>
+</header>
+
+<nav>
+  <button class="active" data-tab="transfer">CHUYỂN FILE</button>
+  <button data-tab="size">DUNG LƯỢNG</button>
+  <button data-tab="software">PHẦN MỀM</button>
+  <button data-tab="about">ABOUT</button>
+  <button data-tab="explorer">QUẢN LÝ FILE</button>
+  <button data-tab="backup">BACKUP TỰ ĐỘNG</button>
+  <button data-tab="agent">AGENT / MCP</button>
+</nav>
+
+<main>
+<div id="powerBanner" class="hidden"></div>
+
+<section id="tab-transfer">
+  <div class="grid">
+    <div class="card">
+      <h2>1. Kết nối Google Drive</h2>
+      <div class="hint">Mỗi Drive một tên ngắn, ví dụ <code>drive-chinh</code>, <code>drive-backup</code>. Đăng nhập diễn ra trên trang Google; thông tin đăng nhập chỉ giữ trong máy này, ứng dụng không thấy mật khẩu.</div>
+      <label>Tên Drive mới</label>
+      <input type="text" id="remoteName" placeholder="drive-chinh" autocomplete="off">
+      <div class="row" style="margin-top:12px">
+        <button class="btn" onclick="connectDrive(false)">Kết nối đọc + ghi</button>
+        <button class="btn ghost" onclick="connectDrive(true)">Kết nối chỉ đọc</button>
+      </div>
+      <div id="connectMsg" class="msg"></div>
+      <label>Drive đã kết nối</label>
+      <div id="remotes"><span class="hint">Chưa có Drive nào.</span></div>
+      <div class="notice">Màn hình đăng nhập Google ở bản nội bộ có thể hiện tên khác Adam Drivika, đó là bình thường. Bản bán sau này sẽ đăng ký tên Adam Uses AI với Google.</div>
+    </div>
+
+    <div class="card"><h2>Kết nối Telegram làm kho phụ</h2>
+<div class="hint">Mỗi kênh riêng tư là một kho. File tới 2 GB mỗi tin nhắn, Premium 4 GB, file lớn tự cắt mảnh. Chỉ dùng tài khoản phụ, chỉ làm nơi nhân bản thứ hai hoặc thứ ba, không làm nơi chứa duy nhất. Lấy API ID và API hash tại my.telegram.org/apps bằng chính tài khoản phụ đó.</div>
+<div class="row"><input id="tgName" placeholder="Tên kho, ví dụ telegram-phu" style="flex:1"><input id="tgApiId" placeholder="API ID" style="flex:1"><input id="tgApiHash" placeholder="API hash" style="flex:2"><button onclick="connectTelegram()">Kết nối Telegram</button></div></div>
+<div class="card">
+      <h2>2. Thêm một cặp chuyển</h2>
+      <label>Nguồn</label>
+      <div class="row"><input type="text" id="source" placeholder="D:\Video  hoặc  drive-chinh:Video  hoặc  dán link thư mục Drive"><button class="btn ghost narrow" onclick="openPicker('source')">📂 Mở thư mục</button></div>
+      <label>Đích</label>
+      <div class="row"><input type="text" id="dest" placeholder="drive-backup:Video  hoặc  D:\TaiVe"><button class="btn ghost narrow" onclick="openPicker('dest')">📂 Mở thư mục</button></div>
+      <label>Drive dùng để đọc link thư mục (khi nguồn là link)</label>
+      <select id="viaRemote"><option value="">— chọn Drive đã kết nối —</option></select>
+      <div class="row">
+        <div><label>Chế độ</label>
+          <select id="mode">
+            <option value="copy">Copy an toàn — không xóa đích</option>
+            <option value="snapshot">Backup snapshot — giữ bản cũ theo thời gian</option>
+            <option value="sync">Sync gương — xóa file thừa ở đích</option>
+          </select>
+        </div>
+        <div><label>Tốc độ</label>
+          <select id="speed" onchange="speedPreset()">
+            <option value="balanced">Cân bằng — 4 luồng, ổn định</option>
+            <option value="fast">Nhanh nhất — 8 luồng, file lớn và nhiều file nhỏ</option>
+            <option value="gentle">Nhẹ mạng — 2 luồng, không nghẽn máy</option>
+          </select>
+        </div>
+        <div class="narrow" style="flex-basis:130px"><label>Luồng song song</label>
+          <input type="number" id="transfers" value="4" min="1" max="32">
+        </div>
+      </div>
+      <div class="checks">
+        <label><input type="checkbox" id="checksum" checked> Kiểm MD5, bỏ qua file đã giống</label>
+        <label><input type="checkbox" id="excludeSecrets"> Bỏ qua file khóa/token/.env</label>
+      </div>
+      <div id="modeNote" class="notice green"></div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn dark" onclick="addJob()">＋ Thêm vào hàng đợi</button>
+      </div>
+      <div id="addMsg" class="msg"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>3. Hàng đợi nhiều cặp</h2>
+    <div class="hint">Các cặp chạy lần lượt để không dồn quota Google. Rớt mạng thì chạy lại cùng hàng đợi: file đã giống sẽ bị bỏ qua nhờ MD5.</div>
+    <div id="queueList"><p class="hint">Chưa có cặp nào.</p></div>
+    <div class="row" style="margin-top:16px">
+      <button class="btn ghost" onclick="runQueue(true)">Chạy thử (không ghi thật)</button>
+      <button class="btn" onclick="runQueue(false)">▶ Chạy thật</button>
+      <button class="btn danger narrow" onclick="stopQueue()">Dừng</button>
+      <select id="powerAfter" class="narrow" style="flex-basis:230px">
+        <option value="">Xong việc: không tắt máy</option>
+        <option value="sleep">Xong việc: cho máy ngủ</option>
+        <option value="shutdown">Xong việc: tắt máy</option>
+      </select>
+    </div>
+    <div id="runMsg" class="msg"></div>
+    <label>Nhật ký</label>
+    <pre id="logBox">Chưa chạy.</pre>
+  </div>
+</section>
+
+<section id="tab-size" class="hidden">
+  <div class="card">
+    <h2>Tổng quan dung lượng các kho</h2>
+    <div class="hint">Số lấy trực tiếp từ từng nhà cung cấp. Dung lượng trống của kho này không dùng thay cho kho kia được, dữ liệu nhân bản hai nơi tính dung lượng ở cả hai nơi.</div>
+    <div class="row" style="margin-top:12px"><button class="btn narrow" onclick="loadCapacity()">Đo lại dung lượng</button></div>
+    <div id="capacityBox" style="margin-top:12px"></div>
+  </div>
+  <div class="card">
+    <h2>Soi dung lượng một thư mục</h2>
+    <div class="hint">Nhập thư mục trên máy, ví dụ <code>C:\Users</code>, hoặc Drive dạng <code>drive-chinh:Video</code>. Ô càng to càng chiếm nhiều chỗ. Bản này chỉ soi và mở thư mục, không xóa một chạm để tránh mất dữ liệu.</div>
+    <div class="row" style="margin-top:14px">
+      <input type="text" id="scanPath" placeholder="C:\Users  hoặc  drive-chinh:Video">
+      <button class="btn narrow" onclick="scanSize()">Soi dung lượng</button>
+      <button class="btn ghost narrow" onclick="openPath(document.getElementById('scanPath').value)">Mở thư mục</button>
+    </div>
+    <div id="scanMsg" class="msg"></div>
+    <div id="scanAbout" class="notice hidden"></div>
+    <div id="treemap" class="treemap"></div>
+    <div id="scanTable"></div>
+  </div>
+</section>
+
+<section id="tab-about" class="hidden">
+  <div class="card">
+    <h2>Adam Drivika</h2>
+    <div class="hint">One drive for all your storage. · Một ổ duy nhất cho mọi kho lưu trữ của bạn.</div>
+    <p>Adam Drivika is a free desktop app by <b>Adam Uses AI</b> that brings your own storage together in one virtual drive: Google Drive accounts, local disks, NAS and other clouds, with scheduled backup, replication to a second location, and controlled access for AI agents. Your files stay in your own accounts. We never host your data and never see your passwords.</p>
+    <p>Adam Drivika là ứng dụng miễn phí của <b>Adam Dùng AI</b>, gộp các kho lưu trữ của chính bạn thành một ổ ảo duy nhất: nhiều Google Drive, ổ cứng, NAS và các đám mây khác, kèm backup theo lịch, nhân bản hai nơi và quyền truy cập có kiểm soát cho agent AI. Dữ liệu ở trong tài khoản của bạn. Chúng tôi không giữ dữ liệu và không nhìn thấy mật khẩu của bạn.</p>
+    <p><b>Adam Uses AI · Adam Dùng AI</b><br>Học Có Chọn Lọc · Làm Có Mục Tiêu<br>Website: <a href="https://adamusesai.com" target="_blank" rel="noopener">adamusesai.com</a> · Email: <a href="mailto:hello@adamusesai.com">hello@adamusesai.com</a></p>
+    <p class="hint">Version __VERSION__ · Free for personal and business use. Third-party components keep their own licenses, included in the package. · Miễn phí cho cá nhân và doanh nghiệp. Thành phần bên thứ ba giữ giấy phép riêng, kèm trong gói cài đặt.</p>
+  </div>
+</section>
+<section id="tab-software" class="hidden">
+  <div class="card">
+    <h2>Phần mềm đã cài trên Windows</h2>
+    <div class="hint">Đọc từ Registry, xếp theo dung lượng khai báo của trình cài đặt. Số này có thể lệch dung lượng thật trên ổ.</div>
+    <div class="row" style="margin-top:14px">
+      <input type="text" id="softSearch" placeholder="Tìm phần mềm…" oninput="renderSoftware()">
+      <button class="btn narrow" onclick="loadSoftware()">Tải danh sách</button>
+    </div>
+    <div id="softMsg" class="msg"></div>
+    <div id="softTable"></div>
+  </div>
+</section>
+<section id="tab-explorer" class="hidden">
+  <div class="xp">
+    <aside class="xp-side" id="xpSide"></aside>
+    <div class="xp-main">
+      <div class="xp-bar">
+        <button class="icobtn" title="Quay lại" onclick="exploreBack()">←</button>
+        <button class="icobtn" title="Lên một cấp" onclick="exploreUp()">↑</button>
+        <div class="xp-crumb" id="exploreCrumb"></div>
+        <input type="text" class="xp-search" id="exploreFilter" placeholder="Tìm trong thư mục này…" oninput="renderExplore()">
+      </div>
+      <div class="xp-tools">
+        <div class="seg"><button id="xpViewGrid" class="on" onclick="setXpView('grid')">▦ Lưới</button><button id="xpViewList" onclick="setXpView('list')">☰ Danh sách</button></div>
+        <button class="btn ghost narrow" onclick="toggleVirtualPanel()">Ổ ảo gộp nhiều nguồn</button>
+        <span class="hint" id="xpHint">Bấm một lần để chọn, hai lần để mở, chuột phải để sao chép, cắt, dán như Explorer.</span>
+      </div>
+      <div id="virtualPanel" class="hidden" style="padding:14px;border-bottom:1px solid var(--line);background:#fffaf0">
+        <div class="hint">Tích các ổ đĩa và Drive muốn gộp, bấm <b>Tạo ổ ảo</b>: mỗi nguồn thành một thư mục trong <code>adam-virtual:</code>. Gắn thành ký tự ổ đĩa để mở trong File Explorer của Windows cần cài <b>WinFsp</b> một lần (winfsp.dev).</div>
+        <div id="virtualSources" class="row" style="align-items:flex-start;margin-top:10px"></div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn narrow" onclick="createVirtual()">Tạo ổ ảo adam-virtual:</button>
+          <input id="mountTarget" value="X:" style="max-width:110px" title="Ký tự ổ đĩa Windows, ví dụ X:">
+          <label class="check" style="flex:0 0 auto"><input type="checkbox" id="mountReadOnly"> Chỉ đọc</label>
+          <button class="btn ghost narrow" onclick="mountDrive()">Gắn thành ổ đĩa</button>
+          <button class="btn ghost narrow" onclick="unmountDrive()">Tháo ổ</button>
+        </div>
+        <div id="mountStatus" class="notice hidden"></div>
+      </div>
+      <div class="xp-body" id="exploreList" oncontextmenu="xpMenu(event,'',true,'')"></div>
+      <div class="xp-status" id="xpStatus"></div>
+    </div>
+    <aside class="xp-prev" id="explorePreview"><div class="hint">Bấm một file để xem trước tại đây: ảnh, video, nhạc, PDF và văn bản xem trực tiếp; file khác hiện thông tin và nút tải về.</div></aside>
+  </div>
+  <input type="hidden" id="explorePath">
+</section>
+<section id="tab-backup" class="hidden">
+  <div class="card">
+    <h2>Backup tự động giữa hai Drive</h2>
+    <div class="hint">Kết nối <b>Drive chính ở chế độ chỉ đọc</b> và <b>Drive backup ở chế độ đọc ghi, khác tài khoản Google</b> ở tab CHUYỂN FILE trước. Mỗi hồ sơ chạy snapshot hằng ngày vào giờ đã đặt khi ứng dụng đang mở: bản mới ở <code>đích/current</code>, bản bị ghi đè hoặc đã xóa chuyển vào <code>đích/versions/ngày-giờ</code>. File nhạy cảm tự bị loại trừ.</div>
+    <div class="grid" style="margin-top:6px">
+      <div><label>Tên hồ sơ</label><input type="text" id="bkName" placeholder="Ví dụ: Drive chính sang Drive backup"></div>
+      <div><label>Bảng lịch chạy</label><div class="row">
+        <select id="bkFreq" onchange="bkFreqChange()"><option value="daily">Hằng ngày</option><option value="weekly">Hằng tuần</option><option value="monthly">Hằng tháng</option></select>
+        <select id="bkWeekday" class="hidden"><option value="1">Thứ hai</option><option value="2">Thứ ba</option><option value="3">Thứ tư</option><option value="4">Thứ năm</option><option value="5">Thứ sáu</option><option value="6">Thứ bảy</option><option value="0">Chủ nhật</option></select>
+        <select id="bkDay" class="hidden"></select>
+        <label style="margin:0;font-weight:600">Giờ</label><input type="number" id="bkHour" value="2" min="0" max="23" title="Giờ (giờ Việt Nam)">
+        <label style="margin:0;font-weight:600">Phút</label><input type="number" id="bkMinute" value="7" min="0" max="59" title="Phút">
+      </div><div class="small">Giờ Việt Nam. Ngày trong tháng chọn 1 đến 28 để tháng nào cũng có ngày đó.</div></div>
+      <div><label>Dạng backup</label><select id="bkMode" onchange="bkModeChange()">
+        <option value="snapshot">Snapshot theo mốc, giữ bản cũ (khuyên dùng)</option>
+        <option value="clone">Clone 1-1, đích giống hệt nguồn</option>
+        <option value="copy">Copy bổ sung, không xóa không ghi đè bản đã có</option>
+      </select><div class="small" id="bkModeHint"></div></div>
+      <div><label>Drive nguồn (chỉ đọc), hoặc dán link thư mục Drive</label><div class="row"><input type="text" id="bkSource" placeholder="drive-chinh: hoặc https://drive.google.com/drive/folders/…"><button class="btn ghost narrow" onclick="openPicker('bkSource')">📂 Mở thư mục</button></div>
+<div class="row" style="margin-top:8px"><select id="bkVia"><option value="">Drive dùng để đọc link (khi nguồn là link)</option></select></div></div>
+      <div><label>Thư mục Drive backup (khác tài khoản)</label><div class="row"><input type="text" id="bkDest" placeholder="drive-backup:Backup-VanPhongAI"><button class="btn ghost narrow" onclick="openPicker('bkDest')">📂 Mở thư mục</button></div></div>
+      <div><label>Nơi nhân bản thứ hai, kiểu RAID (để trống nếu chỉ một nơi)</label><div class="row"><input type="text" id="bkDest2" placeholder="drive-backup-2:Backup-VanPhongAI hoặc ổ cứng khác"><button class="btn ghost narrow" onclick="openPicker('bkDest2')">📂 Mở thư mục</button></div>
+      <div class="hint">Ghi cùng dữ liệu ra hai nơi độc lập, mất một nơi vẫn còn nơi kia. Nên khác tài khoản, khác nhà cung cấp càng tốt.</div></div>
+    </div>
+    <div class="row" style="margin-top:14px"><button class="btn narrow" onclick="saveBackup()">Lưu hồ sơ và bật lịch</button></div>
+    <div id="bkMsg" class="msg"></div>
+    <div id="bkList" style="margin-top:10px"></div>
+    <div class="notice">Kiểm khôi phục làm hai việc: đối chiếu Drive nguồn với bản backup, và tải thử một file mẫu từ bản backup về máy. Nên bấm kiểm mỗi tuần. Ứng dụng phải đang mở vào giờ chạy; máy tắt thì lượt đó bỏ qua, hôm sau chạy tiếp.</div>
+  </div>
+</section>
+<section id="tab-agent" class="hidden">
+  <div class="card">
+    <h2>Agent API + MCP cho agent quản lý file</h2>
+    <div class="hint">Agent chạy trên cùng máy này gọi qua MCP hoặc HTTP local. Mặc định agent bị khóa: chỉ thư mục và remote ghi trong <code>agent-policy.json</code> mới chạm được; ghi, xóa và Sync gương là ba cổng riêng, mặc định tắt. Mọi lệnh agent đều ghi vào <code>logs/agent-audit.log</code>.</div>
+    <div id="agentInfo" class="notice">Đang tải policy…</div>
+    <label>1. Mở quyền trong agent-policy.json</label>
+    <pre>{
+  "allowed_roots": ["D:\\Adam AI Working"],
+  "allowed_remotes": ["drive-chinh", "drive-backup"],
+  "allow_write": true,
+  "allow_delete": false,
+  "allow_sync": false,
+  "max_list_entries": 500
+}</pre>
+    <label>2. Nối Claude Code</label>
+    <pre id="claudeCmd">claude mcp add adam-transfer -- "Adam-Transfer-Studio.exe" mcp</pre>
+    <label>3. Nối Codex (thêm vào config.toml)</label>
+    <pre id="codexCfg">[mcp_servers.adam-transfer]
+command = "Adam-Transfer-Studio.exe"
+args = ["mcp"]</pre>
+    <label>4. Hoặc gọi HTTP local</label>
+    <pre>POST http://127.0.0.1:18766/agent/tool
+Header: X-Agent-Token: &lt;token trong agent-token.txt&gt;
+Body: {"tool":"ats_list_files","arguments":{"path":"drive-chinh:Video"}}</pre>
+    <div class="notice red"><b>Không mở cổng này ra Internet và không gửi agent-token.txt cho người khác.</b> Agent trên máy khác chỉ nối qua Tailscale/VPN khi anh chủ động bật, và vẫn bị policy giới hạn thư mục.</div>
+    <div class="row" style="margin-top:14px"><button class="btn ghost narrow" onclick="loadAgentInfo()">Tải lại policy</button></div>
+  </div>
+</section>
+<div id="xpMenu" class="hidden" style="position:fixed;z-index:60;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px #101b3133;padding:6px;min-width:220px"></div>
+<div id="pickerModal" style="position:fixed;inset:0;background:#101b3188;z-index:50;display:none;place-items:center;padding:18px">
+  <div style="background:#fff;border-radius:16px;max-width:720px;width:100%;max-height:86vh;display:flex;flex-direction:column;overflow:hidden">
+    <div style="padding:16px 18px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center">
+      <b style="flex:1">Chọn thư mục</b>
+      <button class="btn ghost narrow" onclick="pickerGo('')">⌂ Gốc ảo</button>
+      <button class="btn ghost narrow" onclick="pickerUp()">↑ Lên một cấp</button>
+      <button class="btn ghost narrow" onclick="closePicker()">Đóng</button>
+    </div>
+    <div id="pickerCrumb" class="hint" style="padding:10px 18px 0"></div>
+    <div id="pickerList" style="overflow:auto;padding:10px 18px;min-height:260px"></div>
+    <div style="padding:14px 18px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:center">
+      <span class="hint" id="pickerCurrent" style="flex:1;word-break:break-all"></span>
+      <button class="btn narrow" onclick="pickerChoose()">Chọn thư mục này</button>
+    </div>
+  </div>
+</div>
+</main>
+
+<footer>
+  <b>Giới hạn thật của Google:</b> upload/copy tối đa 750 GB mỗi tài khoản trong 24 giờ, kể cả chép Drive sang Drive phía máy chủ. Không công cụ chính thống nào vượt được trần này.<br>
+  <b>Copy</b> không xóa đích. <b>Backup snapshot</b> ghi bản mới vào <code>đích/current</code>, bản bị ghi đè hoặc bị xóa chuyển vào <code>đích/versions/thời-gian</code>. <b>Sync gương</b> xóa file thừa ở đích, luôn chạy thử trước.
+</footer>
+
+<script>
+const TOKEN="__TOKEN__";
+let queue=[];let remotes=[];let software=[];let wasRunning=false;let powerTimer=null;
+const $=id=>document.getElementById(id);
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function fmt(n){n=Number(n||0);const u=["B","KB","MB","GB","TB"];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return n.toFixed(n>=100?0:n>=10?1:2)+" "+u[i]}
+async function api(path,opts={}){opts.headers=Object.assign({"X-Adam-Token":TOKEN,"Content-Type":"application/json"},opts.headers||{});const r=await fetch(path,opts);const j=await r.json().catch(()=>({ok:false,error:"Phản hồi không đọc được"}));if(!r.ok||j.ok===false)throw new Error(j.error||("Lỗi "+r.status));return j}
+function setMsg(id,text,ok){const e=$(id);e.textContent=text||"";e.className="msg "+(ok?"ok":"err")}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button").forEach(x=>x.classList.remove("active"));b.classList.add("active");["transfer","size","software","explorer","backup","agent"].forEach(t=>$("tab-"+t).classList.toggle("hidden",t!==b.dataset.tab))});
+function modeText(){const m=$("mode").value;const box=$("modeNote");if(m==="copy"){box.className="notice green";box.innerHTML="<b>Copy an toàn:</b> chỉ thêm/cập nhật file ở đích, không xóa gì. Hợp để tải thư mục Drive về máy hoặc chép sang Drive khác."}else if(m==="snapshot"){box.className="notice";box.innerHTML="<b>Backup snapshot:</b> đích phải là thư mục riêng, ví dụ <code>drive-backup:VanPhongAI</code>. Bản mới ở <code>current</code>, bản cũ giữ trong <code>versions</code>."}else{box.className="notice red";box.innerHTML="<b>Sync gương nguy hiểm:</b> file ở đích mà nguồn không có sẽ bị xóa. Luôn bấm <b>Chạy thử</b> và đọc nhật ký trước khi chạy thật."}}
+$("mode").onchange=modeText;modeText();
+async function loadStatus(){try{const s=await api("/api/status");remotes=s.remotes||[];const bv=$("bkVia");if(bv)bv.innerHTML='<option value="">Drive dùng để đọc link (khi nguồn là link)</option>'+remotes.map(r=>'<option value="'+esc(r)+'">'+esc(r)+'</option>').join("");$("statusBox").innerHTML="<b>Đã sẵn sàng</b><br>"+(s.remotes?s.remotes.length:0)+" kho đã kết nối";
+$("remotes").innerHTML=remotes.length?remotes.map(r=>`<span class="chip">${esc(r)}: <button onclick="fillPath('source','${esc(r)}:')">làm nguồn</button><button onclick="fillPath('dest','${esc(r)}:')">làm đích</button></span>`).join(""):'<span class="hint">Chưa có Drive nào.</span>';
+const via=$("viaRemote");const old=via.value;via.innerHTML='<option value="">— chọn Drive đã kết nối —</option>'+remotes.map(r=>`<option value="${esc(r)}">${esc(r)}:</option>`).join("");via.value=remotes.includes(old)?old:(remotes[0]||"");
+}catch(e){$("statusBox").textContent=e.message}}
+function fillPath(id,val){$(id).value=val;$(id).focus()}
+async function connectTelegram(){try{const r=await api("/api/connect-telegram",{method:"POST",body:JSON.stringify({name:$("tgName").value,api_id:$("tgApiId").value,api_hash:$("tgApiHash").value})});alert(r.message||"Đã mở cửa sổ kết nối Telegram.")}catch(e){alert(e.message)}}
+async function connectDrive(readonly){const name=$("remoteName").value.trim();if(!name){setMsg("connectMsg","Hãy đặt tên Drive trước, ví dụ drive-chinh.");return}try{const r=await api("/api/connect",{method:"POST",body:JSON.stringify({name,readonly})});setMsg("connectMsg",r.message,true)}catch(e){setMsg("connectMsg",e.message)}}
+function speedPreset(){$("transfers").value={fast:8,gentle:2,balanced:4}[$("speed").value]||4}
+function addJob(){const job={source:$("source").value.trim(),dest:$("dest").value.trim(),via_remote:$("viaRemote").value,mode:$("mode").value,transfers:Number($("transfers").value||4),speed:$("speed").value,checksum:$("checksum").checked,exclude_secrets:$("excludeSecrets").checked,dry_run:false};
+if(!job.source||!job.dest){setMsg("addMsg","Thiếu nguồn hoặc đích.");return}
+if(job.source.includes("drive.google.com")&&job.source.includes("/folders/")&&!job.via_remote){setMsg("addMsg","Link thư mục cần chọn Drive dùng để đọc link. Kết nối một Drive chỉ-đọc cũng được.");return}
+queue.push(job);setMsg("addMsg","Đã thêm cặp "+queue.length+".",true);renderQueue()}
+function modeLabel(m){return m==="copy"?"Copy an toàn":m==="snapshot"?"Backup snapshot":"Sync gương"}
+function renderQueue(){$("queueList").innerHTML=queue.length?queue.map((j,i)=>`<div class="queue-item"><div><b>${i+1}. ${esc(modeLabel(j.mode))}</b> · MD5 ${j.checksum?"bật":"tắt"} · ${j.transfers} luồng<br>${esc(j.source)}<br>→ ${esc(j.dest)}</div><button class="btn danger narrow" onclick="queue.splice(${i},1);renderQueue()">Bỏ</button></div>`).join(""):'<p class="hint">Chưa có cặp nào.</p>'}
+async function runQueue(dry){if(!queue.length){setMsg("runMsg","Hàng đợi đang trống.");return}
+if(!dry&&queue.some(j=>j.mode==="sync")&&!confirm("Hàng đợi có Sync gương: file thừa ở đích sẽ bị xóa thật. Anh đã chạy thử và đọc nhật ký chưa?"))return;
+const jobs=queue.map(j=>Object.assign({},j,{dry_run:dry}));
+try{const r=await api("/api/jobs",{method:"POST",body:JSON.stringify({jobs})});setMsg("runMsg",(dry?"Đang chạy thử. ":"")+r.message,true);pollJobs()}catch(e){setMsg("runMsg",e.message)}}
+async function stopQueue(){try{const r=await api("/api/jobs/stop",{method:"POST",body:"{}"});setMsg("runMsg",r.message,true)}catch(e){setMsg("runMsg",e.message)}}
+function badge(st){const c=st==="xong"?"ok":st==="lỗi"?"bad":st==="đang chạy"?"run":"";return `<span class="badge ${c}">${esc(st)}</span>`}
+async function pollJobs(){try{const s=await api("/api/jobs");const jobs=s.jobs||[];
+if(jobs.length){$("logBox").textContent=jobs.map((j,i)=>`[${i+1}] ${modeLabel(j.mode)} · ${j.status}\n${j.source} -> ${j.dest}\n${j.command||""}\n${j.log||""}`).join("\n\n----------------\n\n");$("logBox").scrollTop=$("logBox").scrollHeight;
+$("queueList").innerHTML=jobs.map((j,i)=>`<div class="queue-item"><div><b>${i+1}. ${esc(modeLabel(j.mode))}</b><br>${esc(j.source)}<br>→ ${esc(j.dest)}</div>${badge(j.status)}</div>`).join("")}
+if(wasRunning&&!s.running){const allOk=jobs.length&&jobs.every(j=>j.status==="xong");const action=$("powerAfter").value;
+if(allOk&&action)startPowerCountdown(action);else if(jobs.length)setMsg("runMsg",allOk?"Hàng đợi đã xong.":"Hàng đợi đã dừng hoặc có lỗi, đọc nhật ký ở dưới.",allOk)}
+wasRunning=s.running;setTimeout(pollJobs,s.running?1200:4000)}catch(e){setTimeout(pollJobs,4000)}}
+function startPowerCountdown(action){let left=60;const box=$("powerBanner");box.classList.remove("hidden");
+const tick=()=>{box.innerHTML=`Đã chuyển xong. Máy sẽ ${action==="sleep"?"ngủ":"tắt"} sau <b>${left}</b> giây. <button class="btn dark" onclick="cancelPower()">Hủy ${action==="sleep"?"ngủ":"tắt máy"}</button>`;
+if(left<=0){clearInterval(powerTimer);box.textContent="Đang thực hiện…";api("/api/power",{method:"POST",body:JSON.stringify({action})}).catch(e=>{box.textContent=e.message});return}left--};
+tick();powerTimer=setInterval(tick,1000)}
+function cancelPower(){clearInterval(powerTimer);$("powerBanner").classList.add("hidden");$("powerAfter").value=""}
+
+async function loadCapacity(){try{const r=await api("/api/capacity");
+const bar=(u,t)=>t>0?'<div style="height:10px;background:#eee3cb;border-radius:99px;overflow:hidden"><div style="height:100%;width:'+Math.min(100,u/t*100)+'%;background:var(--amber)"></div></div>':"";
+let h='<div class="notice green">Tổng các kho đo được: <b>'+fmtSize(r.total)+'</b> · đã dùng <b>'+fmtSize(r.used)+'</b> · còn trống <b>'+fmtSize(r.free)+'</b></div>'+bar(r.used,r.total);
+h+=(r.stores||[]).map(s=>'<div style="padding:12px 0;border-bottom:1px solid var(--line)"><b>'+esc(s.name)+'</b><div class="hint">'+(s.total>0?("Đã dùng "+fmtSize(s.used)+" / "+fmtSize(s.total)+" · còn trống "+fmtSize(s.free)+(s.trashed>0?" · thùng rác "+fmtSize(s.trashed):"")):"Nhà cung cấp không báo dung lượng tổng, ví dụ kho Telegram")+'</div>'+bar(s.used,s.total)+'</div>').join("");
+if(!(r.stores||[]).length)h+='<div class="hint" style="padding:10px 0">Chưa kết nối kho nào. Kết nối Drive ở tab Chuyển file trước.</div>';
+$("capacityBox").innerHTML=h}catch(e){$("capacityBox").innerHTML='<div class="hint">'+esc(e.message)+'</div>'}}
+async function scanSize(){const path=$("scanPath").value.trim();if(!path){setMsg("scanMsg","Hãy nhập đường dẫn.");return}
+setMsg("scanMsg","Đang soi, thư mục lớn có thể mất vài phút…",true);$("treemap").innerHTML="";$("scanTable").innerHTML="";
+try{const r=await api("/api/scan",{method:"POST",body:JSON.stringify({path})});
+setMsg("scanMsg","Tổng: "+fmt(r.total_bytes)+" · "+Number(r.total_files).toLocaleString("vi-VN")+" file",true);
+if(r.about){$("scanAbout").classList.remove("hidden");$("scanAbout").innerText=r.about}else $("scanAbout").classList.add("hidden");
+const colors=["#1d4e89","#d89b2b","#137a4a","#7c4dbd","#b42318","#0e7490","#a16207","#475569"];
+const max=Math.max(1,...r.items.map(i=>i.bytes));
+$("treemap").innerHTML=r.items.filter(i=>i.bytes>0).slice(0,24).map((i,idx)=>{const share=r.total_bytes?i.bytes/r.total_bytes:0;const w=Math.max(13,Math.min(100,share*100));return `<div class="tile" style="background:${colors[idx%colors.length]};flex:1 1 calc(${w}% - 4px)">${esc(i.name)}<span>${fmt(i.bytes)} · ${(share*100).toFixed(1)}%</span></div>`}).join("");
+$("scanTable").innerHTML="<table><tr><th>Tên</th><th>Dung lượng</th><th></th><th>File</th><th>Đường dẫn</th><th></th></tr>"+r.items.map(i=>`<tr><td><b>${esc(i.name)}</b></td><td>${fmt(i.bytes)}</td><td><div class="bar"><i style="width:${Math.max(1,i.bytes/max*100)}%"></i></div></td><td>${Number(i.files).toLocaleString("vi-VN")}</td><td class="small">${esc(i.path)}</td><td><button class="btn ghost" onclick="openPath('${esc(i.path).replace(/'/g,"\\'")}')">Mở</button></td></tr>`).join("")+"</table>";
+}catch(e){setMsg("scanMsg",e.message)}}
+async function openPath(path){try{await api("/api/open",{method:"POST",body:JSON.stringify({path})})}catch(e){alert(e.message)}}
+async function loadSoftware(){setMsg("softMsg","Đang đọc Registry…",true);try{const r=await api("/api/software");software=r.items||[];setMsg("softMsg",(r.note||"")+(r.total_bytes?" Tổng khai báo: "+fmt(r.total_bytes)+", "+software.length+" phần mềm.":""),true);renderSoftware()}catch(e){setMsg("softMsg",e.message)}}
+function renderSoftware(){const q=($("softSearch").value||"").toLowerCase();const rows=software.filter(i=>!q||i.name.toLowerCase().includes(q)||(i.publisher||"").toLowerCase().includes(q));
+$("softTable").innerHTML=rows.length?"<table><tr><th>Phần mềm</th><th>Nhà phát hành</th><th>Dung lượng</th><th>Ngày cài</th></tr>"+rows.map(i=>`<tr><td><b>${esc(i.name)}</b></td><td>${esc(i.publisher)}</td><td>${i.bytes?fmt(i.bytes):"—"}</td><td>${esc(i.date)}</td></tr>`).join("")+"</table>":'<p class="hint">Chưa có dữ liệu. Bấm Tải danh sách.</p>'}
+async function loadAgentInfo(){try{const r=await api("/api/agent-info");const p=r.policy;
+$("agentInfo").innerHTML="<b>Policy hiện tại:</b> thư mục được phép: "+(p.allowed_roots.length?esc(p.allowed_roots.join(", ")):"<b>chưa có, agent đang bị khóa</b>")+"<br>Remote được phép: "+(p.allowed_remotes.length?esc(p.allowed_remotes.join(", ")):"chưa có")+"<br>Ghi: <b>"+(p.allow_write?"bật":"tắt")+"</b> · Xóa: <b>"+(p.allow_delete?"bật":"tắt")+"</b> · Sync gương thật: <b>"+(p.allow_sync?"bật":"tắt")+"</b><br>File policy: <code>"+esc(r.policy_path)+"</code><br>File token: <code>"+esc(r.token_path)+"</code>";
+const exe=r.mcp_command.replace(/^"|" mcp$/g,"");
+$("claudeCmd").textContent='claude mcp add adam-transfer -- "'+exe+'" mcp';
+$("codexCfg").textContent='[mcp_servers.adam-transfer]\ncommand = "'+exe.replace(/\\/g,"\\\\")+'"\nargs = ["mcp"]';
+}catch(e){$("agentInfo").textContent=e.message}}
+let exploreItems=[],exploreCurrent="",exploreSources={drives:[],remotes:[]};
+function fmtSize(n){if(n<0)return "";const u=["B","KB","MB","GB","TB"];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+" "+u[i]}
+function fileIcon(name,isDir){if(isDir)return "📁";const e=name.split(".").pop().toLowerCase();
+if(["png","jpg","jpeg","gif","webp","svg","bmp"].includes(e))return "🖼️";
+if(["mp4","webm","mov","mkv","m4v"].includes(e))return "🎬";
+if(["mp3","wav","ogg","m4a","flac"].includes(e))return "🎵";
+if(e==="pdf")return "📕";if(["zip","rar","7z"].includes(e))return "🗜️";
+if(["txt","md","log","csv","json","srt"].includes(e))return "📄";return "📦"}
+
+let xpView="grid",xpHistory=[],xpSelected="";
+function toggleVirtualPanel(){$("virtualPanel").classList.toggle("hidden")}
+function setXpView(v){xpView=v;$("xpViewGrid").classList.toggle("on",v==="grid");$("xpViewList").classList.toggle("on",v==="list");renderExplore()}
+function xpSideRender(){const d=exploreSources||{drives:[],remotes:[]};
+let h='<h4>Truy cập nhanh</h4><div class="xp-nav'+(exploreCurrent===""?" on":"")+'" onclick="exploreGo(\'\')">⌂ Gốc ảo</div>';
+if(d.virtual_ready)h+='<div class="xp-nav'+(exploreCurrent.startsWith("adam-virtual")?" on":"")+'" onclick="exploreGo(\'adam-virtual:\')">🗄️ Ổ ảo gộp</div>';
+h+='<h4>Máy này</h4>'+d.drives.map(x=>'<div class="xp-nav'+(exploreCurrent===x?" on":"")+'" onclick="exploreGo(\''+esc(x).replace(/'/g,"\\'")+'\')">💽 '+esc(x)+'</div>').join("");
+const rem=d.remotes.filter(r=>r!=="adam-virtual");
+h+='<h4>Kho đã kết nối</h4>'+(rem.length?rem.map(r=>'<div class="xp-nav'+(exploreCurrent===r+":"?" on":"")+'" onclick="exploreGo(\''+esc(r)+':\')">☁️ '+esc(r)+':</div>').join(""):'<div class="hint" style="padding:4px 10px">Chưa có kho nào. Kết nối Drive ở tab CHUYỂN FILE.</div>');
+$("xpSide").innerHTML=h}
+function xpCrumbRender(){const p=exploreCurrent;
+if(!p){$("exploreCrumb").innerHTML="<b>Gốc ảo</b> <span>›</span> <span>mọi ổ đĩa và kho đã kết nối</span>";return}
+const parts=p.split(/[\\/]+/).filter(Boolean);let acc="",h='<b onclick="exploreGo(\'\')">⌂</b>';
+parts.forEach((part,i)=>{acc=i===0?part:acc+(p.includes("\\")?"\\":"/")+part;const target=acc+(i===0&&/^[A-Za-z]:$/.test(part)?"\\":"");
+h+=' <span>›</span> <b onclick="exploreGo(\''+esc(target).replace(/'/g,"\\'")+'\')">'+esc(part)+'</b>'});
+$("exploreCrumb").innerHTML=h}
+function xpGroupOf(it){if(!it.ModTime)return "Thư mục và nguồn";
+const t=new Date(it.ModTime),now=new Date();const day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate());
+const diff=Math.round((day(now)-day(t))/86400000);
+if(diff<=0)return "Hôm nay";if(diff===1)return "Hôm qua";if(diff<7)return "Tuần này";if(diff<30)return "Tháng này";return "Cũ hơn"}
+function xpThumb(it){const e=(it.Name.split(".").pop()||"").toLowerCase();const full=it.full_path||it.Path;
+if(!it.IsDir&&["png","jpg","jpeg","gif","webp","bmp"].includes(e))return '<img loading="lazy" decoding="async" src="/api/explore/thumb?path='+encodeURIComponent(full)+'&token='+TOKEN+'" alt="" onerror="this.outerHTML=\'🖼️\'">';
+return fileIcon(it.Name,it.IsDir)}
+function xpSelect(full,isDir){xpSelected=full;renderExplore();if(!isDir)exploreOpen(full,false);
+else{$("explorePreview").innerHTML='<div style="font-size:44px">📁</div><h3 style="margin:6px 0;word-break:break-all">'+esc(full.split(/[\\/]/).filter(Boolean).pop()||full)+'</h3><div class="hint" style="word-break:break-all">'+esc(full)+'</div><div class="row" style="margin-top:12px"><button class="btn narrow" onclick="exploreGo(\''+esc(full).replace(/'/g,"\\'")+'\')">Mở thư mục</button><button class="btn ghost narrow" onclick="useAsPath(\''+esc(full).replace(/'/g,"\\'")+'\',\'source\')">Dùng làm nguồn</button><button class="btn ghost narrow" onclick="useAsPath(\''+esc(full).replace(/'/g,"\\'")+'\',\'dest\')">Dùng làm đích</button></div>'}}
+function exploreBack(){const prev=xpHistory.pop();if(prev!==undefined)exploreGo(prev,true)}
+
+
+function bkFreqChange(){const f=$("bkFreq").value;$("bkWeekday").classList.toggle("hidden",f!=="weekly");$("bkDay").classList.toggle("hidden",f!=="monthly")}
+function bkModeChange(){const m=$("bkMode").value;
+$("bkModeHint").textContent=m==="snapshot"?"Mỗi lượt chỉ chép phần thay đổi. File bị sửa hoặc xóa ở nguồn vẫn còn bản cũ trong thư mục versions theo mốc thời gian, khôi phục được về từng mốc. Lỗi copy hay xóa nhầm ở nguồn không phá bản backup."
+:m==="clone"?"Đích trở thành bản sao giống hệt nguồn, kể cả xóa file thừa ở đích. Nhanh và gọn, nhưng nguồn xóa nhầm hay hỏng file thì đích cũng mất theo ở lượt chạy kế. Chỉ chọn khi đã có thêm một bản snapshot ở nơi khác."
+:"Chỉ thêm file mới, không xóa và không ghi đè file đã có ở đích. An toàn nhất cho kho lưu trữ tích lũy, nhưng file sửa ở nguồn sẽ không cập nhật sang đích."}
+function bkScheduleText(p){const t=String(p.hour).padStart(2,"0")+":"+String(p.minute).padStart(2,"0");
+if(p.freq==="weekly")return "hằng tuần "+["Chủ nhật","Thứ hai","Thứ ba","Thứ tư","Thứ năm","Thứ sáu","Thứ bảy"][p.weekday||1]+" lúc "+t;
+if(p.freq==="monthly")return "hằng tháng ngày "+(p.day_of_month||1)+" lúc "+t;
+return "hằng ngày lúc "+t}
+function bkModeText(p){return p.mode==="clone"?"Clone 1-1":p.mode==="copy"?"Copy bổ sung":"Snapshot theo mốc"}
+
+let pickerTarget="",pickerPath="";
+function openPicker(target){pickerTarget=target;$("pickerModal").style.display="grid";pickerGo("")}
+function closePicker(){$("pickerModal").style.display="none"}
+async function pickerGo(path){try{const r=await api("/api/explore/list",{method:"POST",body:JSON.stringify({path})});
+pickerPath=path;$("pickerCrumb").innerHTML=path?("Đang ở: <b>"+esc(path)+"</b>"):"Gốc ảo: ổ đĩa máy và mọi Drive đã kết nối.";
+$("pickerCurrent").textContent=path||"(chưa chọn, hãy vào một ổ đĩa hoặc Drive)";
+const dirs=(r.items||[]).filter(it=>it.IsDir);
+$("pickerList").innerHTML=dirs.length?dirs.map(it=>{const full=it.full_path||it.Path;
+return '<div class="xp-row" onclick="pickerGo(\''+esc(full).replace(/'/g,"\\'")+'\')"><span style="font-size:22px">'+fileIcon(it.Name,true)+'</span><span class="nm">'+esc(it.Name)+'</span><span class="hint">›</span></div>'}).join("")
+:'<div class="hint" style="padding:14px">Không có thư mục con ở đây.</div>'}catch(e){alert(e.message)}}
+function pickerUp(){let p=pickerPath.replace(/[\\/]+$/,"");if(!p)return;
+if(/^[A-Za-z]:$/.test(p)||/^[A-Za-z][A-Za-z0-9_-]*:$/.test(p)){pickerGo("");return}
+const i=Math.max(p.lastIndexOf("/"),p.lastIndexOf("\\"));pickerGo(i>0?p.slice(0,i):"")}
+function pickerChoose(){if(!pickerPath){alert("Hãy vào một ổ đĩa hoặc Drive rồi chọn thư mục.");return}
+$(pickerTarget).value=pickerPath;closePicker()}
+async function loadBackups(){try{const r=await api("/api/backup/profiles");const ps=r.profiles||[];
+$("bkList").innerHTML=ps.length?ps.map(p=>'<div class="queue-item"><div><b>'+esc(p.name)+'</b> '+(p.enabled?'<span class="badge ok">lịch đang bật</span>':'<span class="badge">đã tắt</span>')
++'<br><span class="small">'+esc(p.source)+' → '+esc(p.dest)+' · '+bkModeText(p)+' · '+bkScheduleText(p)
++(p.last_run?'<br>Lần chạy gần nhất: '+esc(p.last_run)+' · '+esc(p.last_result||""):"")
++(p.last_verify?'<br>Kiểm khôi phục: '+esc(p.last_verify)+' · '+esc(p.verify_result||""):"")+'</span></div>'
++'<div class="row" style="flex:0 0 auto"><button class="btn ghost narrow" onclick="runBackup(\''+esc(p.name).replace(/'/g,"\\'")+'\')">Chạy ngay</button>'
++'<button class="btn ghost narrow" onclick="verifyBackup(\''+esc(p.name).replace(/'/g,"\\'")+'\')">Kiểm khôi phục</button>'
++'<button class="btn danger narrow" onclick="deleteBackup(\''+esc(p.name).replace(/'/g,"\\'")+'\')">Xóa hồ sơ</button></div></div>').join("")
+:'<div class="hint">Chưa có hồ sơ backup nào.</div>'}catch(e){setMsg("bkMsg",e.message)}}
+async function saveBackup(){if($("bkSource").value.includes("drive.google.com")&&$("bkSource").value.includes("/folders/")&&!$("bkVia").value){setMsg("bkMsg","Nguồn là link thư mục Drive: hãy chọn Drive dùng để đọc link ở ô dưới nguồn, kết nối một Drive chỉ-đọc cũng được.");return}try{const r=await api("/api/backup/profiles",{method:"POST",body:JSON.stringify({name:$("bkName").value,source:$("bkSource").value,dest:$("bkDest").value,dest2:$("bkDest2").value,hour:+$("bkHour").value,minute:+$("bkMinute").value,enabled:true,freq:$("bkFreq").value,weekday:+$("bkWeekday").value,day_of_month:+$("bkDay").value,mode:$("bkMode").value,via_remote:$("bkVia").value})});
+setMsg("bkMsg",r.message,true);loadBackups()}catch(e){setMsg("bkMsg",e.message)}}
+async function runBackup(name){try{const r=await api("/api/backup/run",{method:"POST",body:JSON.stringify({name})});setMsg("bkMsg",r.message,true);setTimeout(loadBackups,1500)}catch(e){setMsg("bkMsg",e.message)}}
+async function verifyBackup(name){setMsg("bkMsg","Đang đối chiếu và khôi phục thử…",true);try{const r=await api("/api/backup/verify",{method:"POST",body:JSON.stringify({name})});setMsg("bkMsg",r.message,true);loadBackups()}catch(e){setMsg("bkMsg",e.message)}}
+async function deleteBackup(name){if(!confirm("Xóa hồ sơ backup này? Dữ liệu đã backup không bị đụng tới."))return;
+try{const r=await api("/api/backup/delete",{method:"POST",body:JSON.stringify({name})});setMsg("bkMsg",r.message,true);loadBackups()}catch(e){setMsg("bkMsg",e.message)}}
+async function loadExploreSources(){try{exploreSources=await api("/api/explore/sources");
+const all=[...exploreSources.drives.map(d=>({name:d,path:d})),...exploreSources.remotes.filter(r=>r!=="adam-virtual").map(r=>({name:r+":",path:r+":"}))];
+$("virtualSources").innerHTML=all.length?all.map((s,i)=>'<label class="check" style="flex:0 0 auto"><input type="checkbox" class="vsrc" value="'+esc(s.path)+'" data-name="'+esc(s.name.replace(/[:\\/]+$/,""))+'" '+(s.path.includes(":")&&!s.path.endsWith(":\\")?"checked":"")+'> '+esc(s.name)+'</label>').join(""):'<div class="hint">Chưa có remote nào. Kết nối Drive ở tab CHUYỂN FILE trước, hoặc tích ổ đĩa máy.</div>';
+if(exploreSources.mount){$("mountStatus").classList.remove("hidden");$("mountStatus").textContent="Ổ ảo đang gắn: "+exploreSources.mount}
+xpSideRender()}catch(e){}}
+async function createVirtual(){const picked=[...document.querySelectorAll(".vsrc:checked")].map(c=>({name:c.dataset.name,path:c.value}));
+if(!picked.length){alert("Hãy tích ít nhất một nguồn.");return}
+try{const r=await api("/api/explore/virtual",{method:"POST",body:JSON.stringify({sources:picked})});alert(r.message);await loadExploreSources();exploreGo("adam-virtual:")}catch(e){alert(e.message)}}
+async function mountDrive(){try{const r=await api("/api/mount",{method:"POST",body:JSON.stringify({remote:"adam-virtual:",target:$("mountTarget").value.trim(),read_only:$("mountReadOnly").checked})});
+$("mountStatus").classList.remove("hidden");$("mountStatus").textContent=r.message}catch(e){alert(e.message)}}
+async function unmountDrive(){try{const r=await api("/api/mount/stop",{method:"POST",body:"{}"});$("mountStatus").textContent=r.message}catch(e){alert(e.message)}}
+async function exploreGo(path,skipHistory){path=(path||"").trim();try{const r=await api("/api/explore/list",{method:"POST",body:JSON.stringify({path})});
+if(!skipHistory&&exploreCurrent!==path)xpHistory.push(exploreCurrent);
+exploreCurrent=path;exploreItems=r.items||[];xpSelected="";$("explorePath").value=path;$("exploreFilter").value="";
+xpCrumbRender();xpSideRender();renderExplore()}catch(e){alert(e.message)}}
+function exploreUp(){let p=exploreCurrent.replace(/[\\/]+$/,"");if(!p)return;
+if(/^[A-Za-z]:$/.test(p)||/^[A-Za-z][A-Za-z0-9_-]*:$/.test(p)){exploreGo("");return}
+const i=Math.max(p.lastIndexOf("/"),p.lastIndexOf("\\"));exploreGo(i>0?p.slice(0,i):"")}
+
+let xpClip=null;
+function xpMenuHide(){$("xpMenu").classList.add("hidden")}
+document.addEventListener("click",xpMenuHide);
+function xpMenu(ev,full,isDir,name){ev.preventDefault();ev.stopPropagation();
+if(full)xpSelect(full,isDir);
+const item=(label,fn,disabled)=>'<div style="padding:9px 12px;border-radius:8px;cursor:'+(disabled?"default":"pointer")+';opacity:'+(disabled?".45":"1")+'" '+(disabled?"":'onmouseover="this.style.background=\'#f6ecd7\'" onmouseout="this.style.background=\'\'" onclick="'+fn+'"')+'>'+label+'</div>';
+let h="";
+if(full){h+=item("📋 Sao chép (Ctrl+C)","xpCopy(false)");h+=item("✂️ Cắt (Ctrl+X)","xpCopy(true)");
+h+=item("📂 Mở","exploreOpen('"+esc(full).replace(/'/g,"\\'")+"',"+(isDir?"true":"false")+")");
+h+='<div style="border-top:1px solid var(--line);margin:5px 0"></div>'}
+h+=item("📌 Dán vào thư mục này (Ctrl+V)","xpPaste()",!xpClip||!exploreCurrent);
+if(xpClip)h+='<div class="small" style="padding:4px 12px">Đang giữ: '+esc(xpClip.name)+(xpClip.cut?" (cắt)":" (sao chép)")+'</div>';
+const m=$("xpMenu");m.innerHTML=h;m.classList.remove("hidden");
+m.style.left=Math.min(ev.clientX,innerWidth-240)+"px";m.style.top=Math.min(ev.clientY,innerHeight-220)+"px"}
+function xpCopy(cut){if(!xpSelected)return;const it=exploreItems.find(x=>(x.full_path||x.Path)===xpSelected);
+xpClip={path:xpSelected,isDir:it?!!it.IsDir:false,name:it?it.Name:xpSelected,cut};
+$("xpStatus").textContent=(cut?"Đã cắt: ":"Đã sao chép: ")+xpClip.name+" — mở thư mục khác rồi chuột phải, chọn Dán."}
+async function xpPaste(overwrite){if(!xpClip||!exploreCurrent)return;
+try{const r=await api(xpClip.cut?"/api/explore/move":"/api/explore/copy",{method:"POST",body:JSON.stringify({source:xpClip.path,dest_dir:exploreCurrent,is_dir:xpClip.isDir,overwrite:!!overwrite})});
+if(xpClip.cut)xpClip=null;await exploreGo(exploreCurrent,true);$("xpStatus").textContent=r.message}
+catch(e){if(e.message.startsWith("EXISTS:")){if(confirm("Đã có «"+e.message.slice(7)+"» ở thư mục này. Ghi đè không?"))xpPaste(true)}
+else alert(e.message)}}
+document.addEventListener("keydown",e=>{if($("tab-explorer").classList.contains("hidden"))return;
+if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
+if(e.ctrlKey&&e.key.toLowerCase()==="c")xpCopy(false);
+if(e.ctrlKey&&e.key.toLowerCase()==="x")xpCopy(true);
+if(e.ctrlKey&&e.key.toLowerCase()==="v")xpPaste()});
+let xpQueue=[],xpShown=0,xpObserver=null;
+const XP_BATCH=120;
+function xpTileHtml(it){const full=it.full_path||it.Path;const q=esc(full).replace(/'/g,"\\'");
+const date=it.ModTime?new Date(it.ModTime).toLocaleDateString("vi-VN"):"";
+if(xpView==="grid")return '<div class="xp-tile'+(xpSelected===full?" sel":"")+'" onclick="xpSelect(\''+q+'\','+(it.IsDir?"true":"false")+')" ondblclick="exploreOpen(\''+q+'\','+(it.IsDir?"true":"false")+')" oncontextmenu="xpMenu(event,\''+q+'\','+(it.IsDir?"true":"false")+')"><div class="xp-thumb">'+xpThumb(it)+'</div><div class="xp-name">'+esc(it.Name)+'</div><div class="xp-meta">'+(it.IsDir?"Thư mục":fmtSize(it.Size))+(date?" · "+date:"")+'</div></div>';
+return '<div class="xp-row'+(xpSelected===full?" sel":"")+'" onclick="xpSelect(\''+q+'\','+(it.IsDir?"true":"false")+')" ondblclick="exploreOpen(\''+q+'\','+(it.IsDir?"true":"false")+')" oncontextmenu="xpMenu(event,\''+q+'\','+(it.IsDir?"true":"false")+')"><span style="font-size:22px">'+fileIcon(it.Name,it.IsDir)+'</span><span class="nm">'+esc(it.Name)+'</span><span class="hint">'+date+'</span><span class="hint" style="min-width:80px;text-align:right">'+(it.IsDir?"":fmtSize(it.Size))+'</span></div>'}
+function xpAppendBatch(){const box=$("exploreList");const end=Math.min(xpShown+XP_BATCH,xpQueue.length);
+let html="";
+for(let i=xpShown;i<end;i++){const e=xpQueue[i];
+if(e.group){if(xpView==="grid"&&i>xpShown)html+='</div>';html+='<div class="xp-group">'+e.group+'</div>';if(xpView==="grid")html+='<div class="xp-grid">'}
+else html+=xpTileHtml(e.item)}
+xpShown=end;
+const sentinel=document.getElementById("xpSentinel");if(sentinel)sentinel.remove();
+box.insertAdjacentHTML("beforeend",html);
+if(xpShown<xpQueue.length){box.insertAdjacentHTML("beforeend",'<div id="xpSentinel" class="hint" style="padding:16px;text-align:center">Cuộn xuống để tải thêm… còn '+(xpQueue.filter(e=>e.item).length-xpShown)+' mục</div>');
+if(xpObserver)xpObserver.disconnect();
+xpObserver=new IntersectionObserver(en=>{if(en[0].isIntersecting)xpAppendBatch()},{root:box,rootMargin:"600px"});
+xpObserver.observe(document.getElementById("xpSentinel"))}
+else if(xpView==="grid")box.insertAdjacentHTML("beforeend","</div>")}
+function renderExplore(){const f=($("exploreFilter").value||"").toLowerCase();
+const items=exploreItems.filter(it=>!f||it.Name.toLowerCase().includes(f))
+.sort((a,b)=>(b.IsDir-a.IsDir)||String(b.ModTime||"").localeCompare(String(a.ModTime||""))||a.Name.localeCompare(b.Name));
+$("xpStatus").textContent=items.length+" mục"+(f?" khớp bộ lọc":"")+(exploreCurrent?" · "+exploreCurrent:" · gốc ảo")+(items.length>XP_BATCH?" · tải dần khi cuộn":"");
+if(xpObserver)xpObserver.disconnect();
+if(!items.length){$("exploreList").innerHTML='<div class="hint" style="padding:18px">Thư mục trống hoặc không có mục khớp bộ lọc.</div>';xpQueue=[];xpShown=0;return}
+const groups={};items.forEach(it=>{const g=xpGroupOf(it);(groups[g]=groups[g]||[]).push(it)});
+const order=["Hôm nay","Hôm qua","Tuần này","Tháng này","Cũ hơn","Thư mục và nguồn"];
+xpQueue=[];order.filter(g=>groups[g]).forEach(g=>{xpQueue.push({group:g});groups[g].forEach(it=>xpQueue.push({item:it}))});
+xpShown=0;$("exploreList").innerHTML="";xpAppendBatch()}
+function previewUrl(path,download){return "/api/explore/"+(download?"download":"preview")+"?path="+encodeURIComponent(path)+"&token="+TOKEN}
+function exploreOpen(path,isDir){if(isDir){exploreGo(path);return}
+const name=path.split(/[\\/]/).pop();const e=name.split(".").pop().toLowerCase();const url=previewUrl(path,false);
+let body="";
+if(["png","jpg","jpeg","gif","webp","svg","bmp","ico"].includes(e))body='<img src="'+url+'" style="max-width:100%;border-radius:10px">';
+else if(["mp4","webm","mov","m4v"].includes(e))body='<video src="'+url+'" controls style="width:100%;border-radius:10px;background:#000"></video>';
+else if(["mp3","wav","ogg","m4a","flac"].includes(e))body='<audio src="'+url+'" controls style="width:100%"></audio>';
+else if(e==="pdf")body='<iframe src="'+url+'" style="width:100%;height:420px;border:0;border-radius:10px"></iframe>';
+else if(["txt","md","log","csv","json","xml","srt","ini","toml","yaml","yml"].includes(e))body='<iframe src="'+url+'" style="width:100%;height:420px;border:1px solid var(--line);border-radius:10px;background:#fff"></iframe>';
+else body='<div class="hint">Định dạng này chưa xem trước trực tiếp được. Tải về hoặc đưa vào hàng đợi chuyển file.</div>';
+$("explorePreview").innerHTML='<div style="font-size:30px">'+fileIcon(name,false)+'</div><h3 style="margin:6px 0;word-break:break-all">'+esc(name)+'</h3>'
++'<div class="hint" style="word-break:break-all">'+esc(path)+'</div><div style="margin:12px 0">'+body+'</div>'
++'<div class="row"><a class="btn ghost narrow" style="text-decoration:none;text-align:center" href="'+previewUrl(path,true)+'">Tải về</a>'
++'<button class="btn ghost narrow" onclick="useAsPath(\''+esc(path).replace(/'/g,"\\'")+'\',\'source\')">Dùng làm nguồn</button>'
++'<button class="btn ghost narrow" onclick="useAsPath(\''+esc(path).replace(/'/g,"\\'")+'\',\'dest\')">Dùng làm đích</button></div>'}
+function useAsPath(path,kind){document.querySelector('nav button[data-tab="transfer"]').click();
+const rows=document.querySelectorAll("#pairs .pair");const row=rows[rows.length-1];if(!row)return;
+row.querySelector(kind==="source"?".src":".dst").value=path;window.scrollTo({top:0,behavior:"smooth"})}
+$("bkDay").innerHTML=Array.from({length:28},(_,i)=>'<option value="'+(i+1)+'">Ngày '+(i+1)+'</option>').join("");bkFreqChange();bkModeChange();loadStatus();pollJobs();loadBackups();loadAgentInfo();loadExploreSources();exploreGo("");const _tab=new URLSearchParams(location.search).get('tab');if(_tab){const b=document.querySelector('nav button[data-tab="'+_tab+'"]');if(b)b.click()}
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+/target
+/dist
+*.zip
+*.tar.gz
+agent-token.txt
+agent-policy.json
+backup-profiles.json
+logs/
+rclone
+rclone.exe
+/vendor/

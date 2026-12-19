@@ -1,0 +1,15 @@
+[package]
+name = "adam-drivika"
+version = "0.4.0"
+edition = "2021"
+description = "Adam Drivika - chuyen file Google Drive bang rclone, ban noi bo Van phong AI"
+license = "MIT"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
