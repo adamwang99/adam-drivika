@@ -11,7 +11,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.15.1";
+const VERSION: &str = "0.15.2";
+#[cfg(target_pointer_width = "32")]
+compile_error!("Adam Drivika requires a 64-bit build: the local timezone FFI layout assumes 64-bit pointers.");
 const DEFAULT_PORT: u16 = 18766;
 
 // ---------- Minimal JSON ----------
@@ -465,9 +467,11 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 }
 fn is_remote_path(s: &str) -> bool {
     let s = s.trim();
-    if s.contains("://") {
+    if s.to_lowercase().starts_with("http://") || s.to_lowercase().starts_with("https://") {
         return false;
     }
+    // name://path is a remote too (gdrive:// is its root); only web URLs
+    // are excluded above.
     if let Some(idx) = s.find(':') {
         if idx <= 1 {
             return false; // Windows drive C:\...
@@ -558,9 +562,20 @@ fn normalize_key(path: &str) -> String {
         format!("{}/{}", prefix, parts.join("/"))
     }
 }
+// Inline backend syntax (:local:/, name,opt=value:) must never be a
+// destination: it can point anywhere without a configured store.
+fn invalid_dest_syntax(dest: &str) -> bool {
+    let d = dest.trim();
+    if d.starts_with(':') { return true; }
+    if let Some(colon) = d.find(':') {
+        let before = &d[..colon];
+        if before.contains(',') || before.contains('=') { return true; }
+    }
+    false
+}
 fn dest_is_root(dest: &str) -> bool {
     let d = dest.trim();
-    if d.is_empty() { return true; }
+    if d.is_empty() || invalid_dest_syntax(d) { return true; }
     let (prefix, parts, _) = normalize_any(d);
     if !parts.is_empty() {
         // A symlink/junction pointing at a filesystem root is still a root.
@@ -620,6 +635,7 @@ struct Shared {
     data_dir: PathBuf,
     state_lock: Mutex<()>,
     launch_code: Mutex<String>,
+    launch_path: PathBuf,
 }
 
 fn rclone_path() -> PathBuf {
@@ -687,6 +703,9 @@ fn build_job_args(job: &Json) -> Result<Vec<String>, String> {
     }
     if source_raw.trim_end_matches(['/', '\\']).eq_ignore_ascii_case(dest_raw.trim_end_matches(['/', '\\'])) {
         return Err("Source and destination are the same; blocked to avoid overwriting itself.".to_string());
+    }
+    if invalid_dest_syntax(&dest_raw) {
+        return Err("Blocked: inline backend destinations (starting with ':' or containing options before ':') are not allowed. Connect a store first, then use its name.".to_string());
     }
     if (mode == "sync" || mode == "snapshot") && dest_is_root(&dest_raw) {
         return Err("Blocked: mirror sync and backup cannot target a drive root. Choose a dedicated destination folder, for example gdrive:MyBackup.".to_string());
@@ -844,7 +863,7 @@ fn drive_link_saved_html(shared: &Shared, dest: &str) -> bool {
     }
     false
 }
-fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
+fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>, allow_vault_write: bool) {
     {
         let mut q = lock(&shared.queue);
         q.running = true;
@@ -877,8 +896,7 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
             .join(format!("job-{}-{}.log", now_stamp_local(), idx + 1));
         // Manual and agent jobs may never write into the read-only vault;
         // only scheduled backup profiles (flagged internally) may.
-        let is_backup_profile = inputs[idx].get("_backup_profile").map(|v| v.as_bool()).unwrap_or(false);
-        if !is_backup_profile {
+        if !allow_vault_write {
             let dest = inputs[idx].get("dest").map(|v| v.as_str()).unwrap_or("");
             if let Err(e) = guard_vault_write(&shared, dest) {
                 let _ = fs::write(&log_path, format!("BLOCKED: {}\n", e));
@@ -1318,6 +1336,63 @@ fn connect_cloud(shared: &Shared, body: &Json) -> Result<String, String> {
     }
 }
 
+fn persist_telegram_credentials(shared: &Shared, name: &str, api_id: &str, api_hash: &str) -> Result<(), String> {
+    // Locate the engine config file, then insert/update the [name] section
+    // with type/api_id/api_hash. Verified against the bundled engine:
+    // values supplied only via environment are NOT saved by config create,
+    // while a section written this way is read back (config redacted shows
+    // api_id/api_hash) and `config reconnect name:` then asks for the phone.
+    let out = run_capture(&shared.rclone, &["config", "file"]).unwrap_or_default();
+    let config_path = out.lines().map(|l| l.trim()).rfind(|l| !l.is_empty()).map(PathBuf::from)
+        .ok_or_else(|| "Could not locate the engine configuration file.".to_string())?;
+    let existing = fs::read_to_string(&config_path).unwrap_or_default();
+    let mut lines: Vec<String> = Vec::new();
+    let mut in_section = false;
+    let mut section_found = false;
+    let mut wrote_id = false;
+    let mut wrote_hash = false;
+    let mut wrote_type = false;
+    for line in existing.lines() {
+        let t = line.trim();
+        if t.starts_with('[') && t.ends_with(']') {
+            if in_section {
+                if !wrote_type { lines.push("type = telegram".to_string()); }
+                if !wrote_id { lines.push(format!("api_id = {}", api_id)); }
+                if !wrote_hash { lines.push(format!("api_hash = {}", api_hash)); }
+            }
+            in_section = t[1..t.len() - 1].trim().eq_ignore_ascii_case(name);
+            if in_section { section_found = true; wrote_id = false; wrote_hash = false; wrote_type = false; }
+            lines.push(line.to_string());
+            continue;
+        }
+        if in_section {
+            if let Some((k, _)) = t.split_once('=') {
+                match k.trim() {
+                    "api_id" => { lines.push(format!("api_id = {}", api_id)); wrote_id = true; continue; }
+                    "api_hash" => { lines.push(format!("api_hash = {}", api_hash)); wrote_hash = true; continue; }
+                    "type" => { wrote_type = true; }
+                    _ => {}
+                }
+            }
+        }
+        lines.push(line.to_string());
+    }
+    if in_section {
+        if !wrote_type { lines.push("type = telegram".to_string()); }
+        if !wrote_id { lines.push(format!("api_id = {}", api_id)); }
+        if !wrote_hash { lines.push(format!("api_hash = {}", api_hash)); }
+    }
+    if !section_found {
+        if !lines.is_empty() && !lines.last().map(|l| l.trim().is_empty()).unwrap_or(true) {
+            lines.push(String::new());
+        }
+        lines.push(format!("[{}]", name));
+        lines.push("type = telegram".to_string());
+        lines.push(format!("api_id = {}", api_id));
+        lines.push(format!("api_hash = {}", api_hash));
+    }
+    write_state_file(&config_path, &format!("{}\n", lines.join("\n")))
+}
 fn connect_telegram(shared: &Shared, body: &Json) -> Result<String, String> {
     let name = body.get("name").map(|v| v.as_str()).unwrap_or("").trim().to_string();
     let api_id = body.get("api_id").map(|v| v.as_str()).unwrap_or("").trim().to_string();
@@ -1335,31 +1410,26 @@ fn connect_telegram(shared: &Shared, body: &Json) -> Result<String, String> {
     check_duplicate_email(shared, &name, &email, body.get("confirm_duplicate").map(|v| v.as_bool()).unwrap_or(false))?;
     if !email.is_empty() { declare_account_email(shared, &name, &email)?; }
     let rclone_disp = shared.rclone.to_string_lossy().to_string();
-    // The API hash travels in the child process environment, never in a
-    // .bat file or on a command line other processes can read. The engine
-    // reads RCLONE_CONFIG_<NAME>_API_ID / _API_HASH for this remote.
-    let env_prefix = format!("RCLONE_CONFIG_{}", name.to_uppercase().replace('-', "_"));
+    // Persist api_id/api_hash into the engine config file directly (the
+    // engine does not save values that only arrive via environment, which
+    // left the store unusable after connecting). No secret touches a
+    // command line or a leftover temp file; the config file is owner-only.
+    persist_telegram_credentials(shared, &name, &api_id, &api_hash)?;
     if cfg!(windows) {
         let bat = std::env::temp_dir().join(format!("adam-connect-telegram-{}.bat", name));
-        let content = format!("@echo off\r\nchcp 65001 >nul\r\necho Connecting Telegram as a spare store: {}\r\necho Enter your phone number in international format (for example +84...), the code Telegram sends you, and your two-step password if you have one.\r\necho.\r\n\"{}\" config create {} telegram\r\necho.\r\necho When done, close this window, return to Adam Drivika and reload the page.\r\npause\r\ndel \"%~f0\"\r\n", name, rclone_disp, name);
+        let content = format!("@echo off\r\nchcp 65001 >nul\r\necho Connecting Telegram as a spare store: {}\r\necho Enter your phone number in international format (for example +84...), the code Telegram sends you, and your two-step password if you have one.\r\necho.\r\n\"{}\" config reconnect {}:\r\necho.\r\necho When done, close this window, return to Adam Drivika and reload the page.\r\npause\r\ndel \"%~f0\"\r\n", name, rclone_disp, name);
         fs::write(&bat, content).map_err(|e| e.to_string())?;
         Command::new("cmd").args(["/c", "start", "", &bat.to_string_lossy()])
-            .env(format!("{}_API_ID", env_prefix), &api_id)
-            .env(format!("{}_API_HASH", env_prefix), &api_hash)
             .spawn().map_err(|e| e.to_string())?;
         Ok(format!("{{\"ok\":true,\"message\":{}}}", js("Telegram connection window opened. Enter your phone number in international format, the code Telegram sends you, and your two-step password if you have one. Then come back and reload this page.")))
     } else {
-        let cmdline = format!("{} config create {} telegram", quote_arg(&rclone_disp), name);
+        let cmdline = format!("{} config reconnect {}:", quote_arg(&rclone_disp), name);
         for term in ["xterm", "gnome-terminal", "konsole"] {
             let spawned = if term == "gnome-terminal" {
                 Command::new(term).args(["--", "bash", "-lc", &format!("{}; read -p 'Press Enter to close' _", cmdline)])
-                    .env(format!("{}_API_ID", env_prefix), &api_id)
-                    .env(format!("{}_API_HASH", env_prefix), &api_hash)
                     .spawn()
             } else {
                 Command::new(term).args(["-e", "bash", "-lc", &format!("{}; read -p 'Press Enter to close' _", cmdline)])
-                    .env(format!("{}_API_ID", env_prefix), &api_id)
-                    .env(format!("{}_API_HASH", env_prefix), &api_hash)
                     .spawn()
             };
             if spawned.is_ok() {
@@ -1367,8 +1437,8 @@ fn connect_telegram(shared: &Shared, body: &Json) -> Result<String, String> {
             }
         }
         Ok(format!("{{\"ok\":true,\"message\":{}}}", js(&format!(
-            "Run this in a terminal, setting {}_API_ID and {}_API_HASH in the environment first (never paste the hash into a shared script): {}",
-            env_prefix, env_prefix, cmdline))))
+            "Run this in a terminal to finish connecting Telegram: {}",
+            cmdline))))
     }
 }
 fn open_local_path(body: &Json) -> Result<String, String> {
@@ -2290,14 +2360,19 @@ fn handle_api(shared: &Arc<Shared>, method: &str, path: &str, query: &str, body_
             }
         }
         ("POST", "/api/jobs") => {
-            let jobs = body.get("jobs").map(|v| v.as_arr()).unwrap_or_default();
+            // Strip internal-only fields a caller could forge.
+            let jobs: Vec<Json> = body.get("jobs").map(|v| v.as_arr()).unwrap_or_default()
+                .into_iter().map(|j| match j {
+                    Json::Obj(m) => Json::Obj(m.into_iter().filter(|(k, _)| k != "_backup_profile").collect()),
+                    other => other,
+                }).collect();
             if jobs.is_empty() {
                 Err("The queue is empty.".to_string())
             } else if lock(&shared.queue).running {
                 Err("A queue is already running. Wait for it to finish or press Stop.".to_string())
             } else {
                 let shared2 = shared.clone();
-                std::thread::spawn(move || run_queue(shared2, jobs));
+                std::thread::spawn(move || run_queue(shared2, jobs, false));
                 Ok("{\"ok\":true,\"message\":\"Queue started.\"}".to_string())
             }
         }
@@ -2360,6 +2435,37 @@ impl Drop for ConnGuard {
 }
 static CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
 
+fn write_launch_code(path: &Path, code: &str) {
+    // Owner-only file the tray and `adam-drivika open` read each time, so
+    // reopening the interface works after the browser (and its session
+    // cookie) is closed. Rotated after every use.
+    if let Err(e) = write_state_file(path, &format!("{}\n", code)) {
+        eprintln!("Adam Drivika: could not save the launch code ({}).", e);
+    }
+}
+fn open_browser_url(url: &str) {
+    if cfg!(windows) {
+        let _ = Command::new("cmd").args(["/c", "start", "", url]).spawn();
+    } else if cfg!(target_os = "macos") {
+        let _ = Command::new("open").arg(url).spawn();
+    } else {
+        let _ = Command::new("xdg-open").arg(url).spawn();
+    }
+}
+// Open the already-running instance using the freshest launch code.
+fn open_running_instance(data_dir: &Path, fallback_port: u16, guide: bool) -> bool {
+    let code = fs::read_to_string(data_dir.join("launch-code.txt")).unwrap_or_default();
+    let code = code.trim();
+    if code.is_empty() { return false; }
+    let port = fs::read_to_string(data_dir.join("instance-port.txt")).ok()
+        .and_then(|t| t.trim().parse::<u16>().ok()).unwrap_or(fallback_port);
+    // Only open if something actually answers on that port.
+    if TcpStream::connect(("127.0.0.1", port)).is_err() { return false; }
+    let mut url = format!("http://127.0.0.1:{}/?launch={}", port, code);
+    if guide { url.push_str("&guide=auto"); }
+    open_browser_url(&url);
+    true
+}
 fn handle_conn(shared: Arc<Shared>, stream: TcpStream) {
     if CONNECTIONS.fetch_add(1, Ordering::SeqCst) >= 64 {
         CONNECTIONS.fetch_sub(1, Ordering::SeqCst);
@@ -2474,10 +2580,16 @@ fn handle_conn(shared: Arc<Shared>, stream: TcpStream) {
             let mut code = lock(&shared.launch_code);
             if !code.is_empty() && constant_time_eq(&launch, &code) {
                 *code = make_token(); // one-time: rotate after use
+                write_launch_code(&shared.launch_path, &code);
                 drop(code);
+                // Keep other query parameters (guide=auto from the tray).
+                let rest: Vec<&str> = query.split('&')
+                    .filter(|pair| !pair.starts_with("launch=") && !pair.is_empty())
+                    .collect();
+                let location = if rest.is_empty() { "/".to_string() } else { format!("/?{}", rest.join("&")) };
                 let extra = format!(
-                    "Location: /\r\nSet-Cookie: drivika_session={}; HttpOnly; SameSite=Strict; Path=/\r\n",
-                    shared.token
+                    "Location: {}\r\nSet-Cookie: drivika_session={}; HttpOnly; SameSite=Strict; Path=/\r\n",
+                    location, shared.token
                 );
                 respond(&stream, 302, "text/plain; charset=utf-8", "", &extra);
                 return;
@@ -2559,7 +2671,7 @@ fn hide_console() {
 #[cfg(not(windows))]
 fn hide_console() {}
 
-fn tray_script(url: &str, pid: u32, icon: &Path) -> String {
+fn tray_script(port: u16, launch_file: &Path, pid: u32, icon: &Path) -> String {
     // PowerShell NotifyIcon: no extra crates, uses the bundled logo.ico.
     format!(r#"
 Add-Type -AssemblyName System.Windows.Forms
@@ -2574,33 +2686,37 @@ $open = $menu.Items.Add('Open Adam Drivika')
 $guide = $menu.Items.Add('Open setup guide')
 $menu.Items.Add('-') | Out-Null
 $quit = $menu.Items.Add('Quit')
-$open.Add_Click({{ Start-Process '{url}' }})
-$guide.Add_Click({{ Start-Process '{url}&guide=auto' }})
+function Open-Drivika($extra) {{
+  $code = (Get-Content -Raw '{launch_file}').Trim()
+  Start-Process ("http://127.0.0.1:{port}/?launch=" + $code + $extra)
+}}
+$open.Add_Click({{ Open-Drivika '' }})
+$guide.Add_Click({{ Open-Drivika '&guide=auto' }})
 $quit.Add_Click({{ $notify.Visible = $false; Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue; [System.Windows.Forms.Application]::Exit() }})
 $notify.ContextMenuStrip = $menu
-$notify.Add_DoubleClick({{ Start-Process '{url}' }})
+$notify.Add_DoubleClick({{ Open-Drivika '' }})
 [System.Windows.Forms.Application]::Run()
-"#, url = url, pid = pid, icon = icon.display().to_string().replace('\'', "''"))
+"#, port = port, launch_file = launch_file.display().to_string().replace('\'', "''"), pid = pid, icon = icon.display().to_string().replace('\'', "''"))
 }
 
-fn start_tray(url: &str, exe_dir: &Path, data_dir: &Path) {
+fn start_tray(port: u16, exe_dir: &Path, data_dir: &Path) {
     if !cfg!(windows) { return; }
     let icon = [exe_dir.join("logo.ico"), exe_dir.join("assets").join("logo.ico")]
         .into_iter().find(|p| p.exists()).unwrap_or_else(|| exe_dir.join("logo.ico"));
-    let script = tray_script(url, std::process::id(), &icon);
-    // The script carries the one-time launch link, so it lives in an
-    // owner-only file in the data folder, not on a command line.
+    let script = tray_script(port, &data_dir.join("launch-code.txt"), std::process::id(), &icon);
+    // The script reads the launch code file on each click, so reopening
+    // works after the code rotates; it lives owner-only in the data folder.
     let script_path = data_dir.join("tray.ps1");
     if write_state_file(&script_path, &script).is_err() { return; }
     let _ = command("powershell")
-        .args(["-NoProfile", "-STA", "-WindowStyle", "Hidden", "-File", &script_path.to_string_lossy()])
+        .args(["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", &script_path.to_string_lossy()])
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
         .spawn();
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let cli_mode = args.iter().any(|a| a == "mcp" || a == "policy" || a == "--help" || a == "-h" || a == "help");
+    let cli_mode = args.iter().any(|a| a == "mcp" || a == "policy" || a == "open" || a == "--help" || a == "-h" || a == "help");
     let debug_console = args.iter().any(|a| a == "--console")
         || std::env::var("ADAM_DEBUG").map(|v| v == "1").unwrap_or(false);
     if !cli_mode && !debug_console { hide_console(); }
@@ -2611,6 +2727,15 @@ fn main() {
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_else(|| PathBuf::from("."));
     let data_dir = data_dir(&exe_dir);
+    let base_port_early: u16 = std::env::var("ADAM_TRANSFER_PORT")
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(DEFAULT_PORT);
+    if args.iter().any(|a| a == "open") {
+        if open_running_instance(&data_dir, base_port_early, args.iter().any(|a| a == "--guide")) {
+            return;
+        }
+        eprintln!("Adam Drivika is not running yet; starting it now.");
+        // Fall through and start normally, which opens the interface.
+    }
     let (policy_path, agent_token_path, agent_token) = ensure_agent_files(&exe_dir, &data_dir);
     let shared = Arc::new(Shared {
         queue: Mutex::new(QueueState {
@@ -2636,6 +2761,7 @@ fn main() {
         data_dir: data_dir.clone(),
         state_lock: Mutex::new(()),
         launch_code: Mutex::new(make_token()),
+        launch_path: data_dir.join("launch-code.txt"),
     });
     if args.iter().any(|a| a == "mcp") {
         run_mcp(shared);
@@ -2650,6 +2776,7 @@ fn main() {
         println!("  (no arguments)   Open the local web interface");
         println!("  mcp              Run the MCP server over stdio for agents");
         println!("  policy           Print the agent policy and token file path");
+        println!("  open             Open the interface of the running instance");
         println!("  --no-browser     Open the interface without launching a browser");
         println!("  --background     Run in the background for scheduled backups (no browser)");
         return;
@@ -2661,25 +2788,38 @@ fn main() {
     // Mac dinh chi nghe may nay. ADAM_BIND=0.0.0.0 de agent ngoai qua VPN rieng
     // (Tailscale) goi Agent API; giao dien van chi mo cho ket noi tu chinh may nay.
     let bind_addr = std::env::var("ADAM_BIND").unwrap_or_else(|_| "127.0.0.1".to_string());
-    let mut listener: Option<TcpListener> = None;
-    let mut port = base_port;
-    for p in base_port..base_port.saturating_add(20) {
-        match TcpListener::bind((bind_addr.as_str(), p)) {
-            Ok(l) => {
-                listener = Some(l);
-                port = p;
-                break;
+    // Single instance: a second launch opens the running instance instead
+    // of taking the next port with a second backup scheduler.
+    // ADAM_ALLOW_MULTI_INSTANCE=1 opts out (tests only).
+    let allow_multi = std::env::var("ADAM_ALLOW_MULTI_INSTANCE").map(|v| v == "1").unwrap_or(false);
+    let (listener, port) = match TcpListener::bind((bind_addr.as_str(), base_port)) {
+        Ok(l) => (l, base_port),
+        Err(_) if !allow_multi => {
+            if !no_browser {
+                open_running_instance(&data_dir, base_port, false);
             }
-            Err(_) => continue,
+            return;
         }
-    }
-    let listener = match listener {
-        Some(l) => l,
-        None => {
-            eprintln!("Could not open a local port in {}-{}.", base_port, base_port + 19);
-            std::process::exit(1);
+        Err(_) => {
+            let mut found = None;
+            for p in base_port + 1..base_port.saturating_add(20) {
+                if let Ok(l) = TcpListener::bind((bind_addr.as_str(), p)) {
+                    found = Some((l, p));
+                    break;
+                }
+            }
+            match found {
+                Some(v) => v,
+                None => {
+                    eprintln!("Could not open a local port in {}-{}.", base_port, base_port + 19);
+                    std::process::exit(1);
+                }
+            }
         }
     };
+    let _ = write_state_file(&data_dir.join("instance-port.txt"), &format!("{}\n", port));
+    write_launch_code(&shared.launch_path, &lock(&shared.launch_code));
+    recover_interrupted_backups(&shared);
     let launch = lock(&shared.launch_code).clone();
     let url = format!("http://127.0.0.1:{}/?launch={}", port, launch);
     if debug_console {
@@ -2689,15 +2829,9 @@ fn main() {
             println!("WARNING: listening on {} for external agents over your private VPN only; never expose this port to the Internet.", bind_addr);
         }
     }
-    start_tray(&url, &exe_dir, &data_dir);
+    start_tray(port, &exe_dir, &data_dir);
     if !no_browser {
-        if cfg!(windows) {
-            let _ = Command::new("cmd").args(["/c", "start", "", &url]).spawn();
-        } else if cfg!(target_os = "macos") {
-            let _ = Command::new("open").arg(&url).spawn();
-        } else {
-            let _ = Command::new("xdg-open").arg(&url).spawn();
-        }
+        open_browser_url(&url);
     }
     {
         let shared_sched = shared.clone();
@@ -2899,7 +3033,6 @@ fn start_backup_job(shared: &Arc<Shared>, profile: &Json) -> Result<String, Stri
         ("mode".into(), Json::Str(if mode == "clone" { "sync".to_string() } else { mode.clone() })),
         ("checksum".into(), Json::Bool(true)),
         ("exclude_secrets".into(), Json::Bool(profile.get("exclude_secrets").map(|v| v.as_bool()).unwrap_or(false))),
-        ("_backup_profile".into(), Json::Bool(true)),
         ("transfers".into(), Json::Num(4.0)),
         ("via_remote".into(), Json::Str(profile_field(profile, "via_remote"))),
     ]);
@@ -2914,7 +3047,6 @@ fn start_backup_job(shared: &Arc<Shared>, profile: &Json) -> Result<String, Stri
             ("mode".into(), Json::Str(if mode == "clone" { "sync".to_string() } else { mode.clone() })),
             ("checksum".into(), Json::Bool(true)),
             ("exclude_secrets".into(), Json::Bool(profile.get("exclude_secrets").map(|v| v.as_bool()).unwrap_or(false))),
-        ("_backup_profile".into(), Json::Bool(true)),
             ("transfers".into(), Json::Num(4.0)),
             ("via_remote".into(), Json::Str(profile_field(profile, "via_remote"))),
         ]);
@@ -2928,7 +3060,7 @@ fn start_backup_job(shared: &Arc<Shared>, profile: &Json) -> Result<String, Stri
     update_profile_fields(shared, &name, &[("last_run", &stamp), ("last_result", "running")]);
     let shared2 = shared.clone();
     std::thread::spawn(move || {
-        run_queue(shared2.clone(), jobs);
+        run_queue(shared2.clone(), jobs, true);
         let (result, all_done) = {
             let q = lock(&shared2.queue);
             let done = q.jobs.iter().filter(|j| j.status == "done").count();
@@ -3052,6 +3184,29 @@ fn stamp_to_days(stamp: &str) -> Option<i64> {
     let d: i64 = stamp.get(6..8)?.parse().ok()?;
     Some(days_from_civil(y, m, d))
 }
+// A profile left at "running" means the app or machine stopped mid-backup.
+// Mark it interrupted at startup so it is visible and retried, not skipped
+// forever.
+fn recover_interrupted_backups(shared: &Shared) {
+    let _state_guard = lock(&shared.state_lock);
+    let mut profiles = backup_profiles(shared);
+    let mut changed = false;
+    for p in profiles.iter_mut() {
+        if profile_field(p, "last_result") == "running" {
+            if let Json::Obj(m) = p {
+                m.retain(|(k, _)| k != "last_result");
+                m.push(("last_result".into(), Json::Str(
+                    "interrupted: the app or computer stopped during this backup; it will run again".to_string())));
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        if let Err(e) = backup_save_all(shared, &profiles) {
+            eprintln!("Adam Drivika: {}", e);
+        }
+    }
+}
 fn backup_scheduler(shared: Arc<Shared>) {
     loop {
         std::thread::sleep(Duration::from_secs(30));
@@ -3059,6 +3214,11 @@ fn backup_scheduler(shared: Arc<Shared>) {
         let today_days = stamp_to_days(&today).unwrap_or(0);
         for profile in backup_profiles(&shared) {
             if !profile.get("enabled").map(|v| v.as_bool()).unwrap_or(false) { continue; }
+            // Interrupted backups retry right away, whatever the schedule.
+            if profile_field(&profile, "last_result").starts_with("interrupted") {
+                let _ = start_backup_job(&shared, &profile);
+                continue;
+            }
             let ph = profile.get("hour").map(|v| v.as_f64() as i64).unwrap_or(2);
             let pm = profile.get("minute").map(|v| v.as_f64() as i64).unwrap_or(7);
             if (hour * 60 + minute) < (ph * 60 + pm) { continue; }
@@ -3090,7 +3250,7 @@ fn backup_scheduler(shared: Arc<Shared>) {
             // Failed attempts retry after an hour, not every 30 seconds.
             let last_run = profile_field(&profile, "last_run");
             let last_result = profile_field(&profile, "last_result");
-            if last_result == "running" { continue; }
+            if last_result == "running" && lock(&shared.queue).running { continue; }
             if stamp_to_days(&last_run) == Some(today_days) && last_result.starts_with("finished") {
                 let last_h: i64 = last_run.get(9..11).and_then(|v| v.parse().ok()).unwrap_or(0);
                 let last_m: i64 = last_run.get(11..13).and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -3609,11 +3769,18 @@ fn stream_preview(shared: &Shared, stream: &TcpStream, path: &str, download: boo
     let safe_name: String = name.chars()
         .map(|c| if matches!(c, '"' | ';' | '\\') || (c as u32) < 0x20 { '_' } else { c })
         .collect();
+    // Sandbox only scriptable types (SVG, text): Chrome/Edge PDF and media
+    // viewers refuse to render inside a sandboxed frame.
+    let mime = mime_for(path);
+    let csp = if mime == "image/svg+xml" || mime.starts_with("text/") {
+        "Content-Security-Policy: sandbox; default-src 'none'\r\n"
+    } else { "" };
     let header = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Disposition: {}; filename=\"{}\"\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: sandbox; default-src 'none'\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-        mime_for(path),
+        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Disposition: {}; filename=\"{}\"\r\nX-Content-Type-Options: nosniff\r\n{}Cache-Control: no-store\r\nConnection: close\r\n\r\n",
+        mime,
         disposition,
-        safe_name
+        safe_name,
+        csp
     );
     if s.write_all(header.as_bytes()).is_err() {
         let _ = child.kill();
@@ -3770,12 +3937,17 @@ fn data_dir(exe_dir: &Path) -> PathBuf {
 // users keep their policy, token, profiles and stores after the move.
 fn migrate_state_file(exe_dir: &Path, data_dir: &Path, name: &str) -> PathBuf {
     let target = data_dir.join(name);
-    if !target.exists() {
-        let old = exe_dir.join(name);
-        if old.exists() && old != target {
+    let old = exe_dir.join(name);
+    if old != target && old.exists() {
+        if !target.exists() {
             if let Ok(text) = fs::read_to_string(&old) {
                 let _ = write_state_file(&target, &text);
             }
+        }
+        // Once the data-folder copy exists, remove the old exe-folder copy
+        // of secret-bearing files so tokens/webhooks do not linger there.
+        if target.exists() && matches!(name, "agent-token.txt" | "discord-stores.json") {
+            let _ = fs::remove_file(&old);
         }
     }
     target
@@ -3989,7 +4161,7 @@ fn start_agent_job(shared: &Arc<Shared>, job: Json) -> Result<String, String> {
         }];
     }
     let shared2 = shared.clone();
-    std::thread::spawn(move || run_queue(shared2, vec![job]));
+    std::thread::spawn(move || run_queue(shared2, vec![job], false));
     Ok("{\"ok\":true,\"started\":true,\"message\":\"Started. Call ats_job_status for progress and the log.\"}".to_string())
 }
 fn agent_tool_inner(shared: &Arc<Shared>, tool: &str, args: &Json) -> Result<String, String> {
@@ -4446,13 +4618,15 @@ mod tests {
 
     #[test]
     fn tray_script_has_menu_and_no_secrets() {
-        let sc = tray_script("http://127.0.0.1:18766/", 4242, Path::new(r"C:\Drivika\logo.ico"));
+        let sc = tray_script(18766, Path::new(r"C:\Users\u\AppData\Roaming\AdamDrivika\launch-code.txt"), 4242, Path::new(r"C:\Drivika\logo.ico"));
         assert!(sc.contains("Open Adam Drivika"));
         assert!(sc.contains("Open setup guide"));
         assert!(sc.contains("guide=auto"));
         assert!(sc.contains("Stop-Process -Id 4242"));
         assert!(sc.contains("logo.ico"));
         assert!(!sc.contains("agent-token"));
+        assert!(sc.contains("launch-code.txt"));
+        assert!(sc.contains("Get-Content"));
     }
     #[test]
     fn ui_drive_card_uses_safe_arg_escaping() {
@@ -4586,7 +4760,7 @@ mod tests {
         for dest in ["D:", "D:\\", "D:\\.", "D:/.", "D:/", "/.", "//", "/",
                      "/home/..", "gdrive:.", "gdrive:/.", "gdrive:", "gdrive:/",
                      "gdrive:a/..", ".", "..", "./", "\\\\server\\share",
-                     "gdrive:./a/../.."] {
+                     "gdrive:./a/../..", "gdrive://", "gdrive:///", ":local:/", "gdrive,x=y:", "gdrive,x=y:Backup"] {
             assert!(dest_is_root(dest), "should be root: {}", dest);
         }
         for dest in ["D:\\Backup", "gdrive:MyBackup", "/home/user/backup",
@@ -4596,6 +4770,10 @@ mod tests {
         // Mirror sync into D: must not build a command.
         let job = parse_json(r#"{"source":"gdrive:Data","dest":"D:","mode":"sync"}"#);
         assert!(build_job_args(&job).is_err());
+        for dest in ["gdrive://", ":local:/", "gdrive,x=y:Backup"] {
+            let job = parse_json(&format!(r#"{{"source":"gdrive:Data","dest":"{}","mode":"sync"}}"#, dest));
+            assert!(build_job_args(&job).is_err(), "sync dest {}", dest);
+        }
     }
     #[test]
     fn audit_vault_path_variants() {
@@ -4603,7 +4781,9 @@ mod tests {
         for path in ["backup-store:/MyBackup/current/a.txt",
                      "backup-store:./MyBackup/a.txt",
                      "backup-store:Other/../MyBackup/a.txt",
-                     "backup-store:MyBackup/./current/../current/a.txt"] {
+                     "backup-store:MyBackup/./current/../current/a.txt",
+                     "backup-store://MyBackup/current/a.txt",
+                     "backup-store://MyBackup"] {
             assert!(path_in_vault(path, src, "Y:"), "vault: {}", path);
         }
         assert!(path_in_vault("/home/u/./AdamDrivikaVault/a.txt",
@@ -4683,6 +4863,88 @@ mod tests {
             let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o600);
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+    fn test_shared(dir: &Path) -> Arc<Shared> {
+        Arc::new(Shared {
+            queue: Mutex::new(QueueState { running: false, stop_requested: false, jobs: Vec::new() }),
+            child: Mutex::new(None), token: make_token(),
+            rclone: PathBuf::from("rclone"), log_dir: dir.join("logs"),
+            policy_path: dir.join("agent-policy.json"),
+            agent_token_path: dir.join("agent-token.txt"),
+            mount_child: Mutex::new(None), mount_info: Mutex::new(String::new()),
+            vault_child: Mutex::new(None), vault_path: dir.join("vault.json"),
+            accounts_path: dir.join("accounts.json"),
+            discord_stores_path: dir.join("discord-stores.json"),
+            discord_manifest_path: dir.join("discord-manifest.json"),
+            backup_path: dir.join("backup-profiles.json"),
+            agent_token: format!("ats_{}", make_token()),
+            data_dir: dir.to_path_buf(), state_lock: Mutex::new(()),
+            launch_code: Mutex::new(make_token()),
+            launch_path: dir.join("launch-code.txt"),
+        })
+    }
+    fn http_roundtrip(shared: &Arc<Shared>, request: &str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let req = request.replace("{port}", &port.to_string());
+        let shared2 = shared.clone();
+        let handle = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            handle_conn(shared2, stream);
+        });
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.write_all(req.as_bytes()).unwrap();
+        let mut out = String::new();
+        let _ = stream.read_to_string(&mut out);
+        let _ = handle.join();
+        out
+    }
+    #[test]
+    fn audit_handle_conn_host_origin_cookie_body() {
+        let dir = std::env::temp_dir().join(format!("drivika-http-{}", make_token()));
+        fs::create_dir_all(&dir).unwrap();
+        let shared = test_shared(&dir);
+        // Foreign Host is refused even on loopback.
+        let r = http_roundtrip(&shared, "GET / HTTP/1.1\r\nHost: evil.example:{port}\r\nConnection: close\r\n\r\n");
+        assert!(r.contains("403"), "host: {}", r);
+        // No cookie, no launch code: refused.
+        let r = http_roundtrip(&shared, "GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+        assert!(r.contains("403"), "no cookie: {}", r);
+        // Launch code sets cookie, rotates, preserves guide query.
+        let code = lock(&shared.launch_code).clone();
+        let r = http_roundtrip(&shared, &format!(
+            "GET /?launch={}&guide=auto HTTP/1.1\r\nHost: 127.0.0.1:{{port}}\r\nConnection: close\r\n\r\n", code));
+        assert!(r.contains("302"), "launch: {}", r);
+        assert!(r.contains("Location: /?guide=auto"), "guide kept: {}", r);
+        assert!(r.contains("HttpOnly") && r.contains("SameSite=Strict"), "cookie: {}", r);
+        // Rotated code is in the owner-only file; old code no longer works.
+        let filed = fs::read_to_string(dir.join("launch-code.txt")).unwrap();
+        assert_eq!(filed.trim(), lock(&shared.launch_code).as_str());
+        assert_ne!(filed.trim(), code);
+        let r = http_roundtrip(&shared, &format!(
+            "GET /?launch={} HTTP/1.1\r\nHost: 127.0.0.1:{{port}}\r\nConnection: close\r\n\r\n", code));
+        assert!(r.contains("403"), "reuse: {}", r);
+        // Cross-origin POST refused; truncated JSON body errors, no hang.
+        let cookie = format!("drivika_session={}", shared.token);
+        let r = http_roundtrip(&shared, &format!(
+            "POST /api/scan HTTP/1.1\r\nHost: 127.0.0.1:{{port}}\r\nOrigin: https://evil.example\r\nCookie: {}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}", cookie));
+        assert!(r.contains("403"), "origin: {}", r);
+        let r = http_roundtrip(&shared, &format!(
+            "POST /api/scan HTTP/1.1\r\nHost: 127.0.0.1:{{port}}\r\nCookie: {}\r\nContent-Length: 1\r\nConnection: close\r\n\r\n[", cookie));
+        assert!(r.contains("400"), "bad json: {}", r);
+        let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn audit_interrupted_backup_recovery() {
+        let dir = std::env::temp_dir().join(format!("drivika-int-{}", make_token()));
+        fs::create_dir_all(&dir).unwrap();
+        let shared = test_shared(&dir);
+        fs::write(&shared.backup_path,
+            r#"[{"name":"p","enabled":true,"last_result":"running"}]"#).unwrap();
+        recover_interrupted_backups(&shared);
+        let profiles = backup_profiles(&shared);
+        assert!(profile_field(&profiles[0], "last_result").starts_with("interrupted"));
         let _ = fs::remove_dir_all(&dir);
     }
     #[test]

@@ -1,7 +1,7 @@
 # Agent API and MCP
 
 Adam Drivika lets AI agents manage files inside boundaries you set. This
-document describes the model as implemented in version 0.15.1, including
+document describes the model as implemented in version 0.15.2, including
 where the boundaries stop. The full security model is in
 [../SECURITY.md](../SECURITY.md).
 
@@ -92,7 +92,7 @@ them as a sole or guaranteed backup.
 
 Transfers run through a separate engine binary next to the app:
 [rclone-telegram](https://github.com/ismailbenhallam/rclone-telegram)
-v1.76.2 (MIT), a fork of [rclone](https://github.com/rclone/rclone) (MIT).
+v1.76.2 (MIT), an rclone-based build that adds a Telegram backend to [rclone](https://github.com/rclone/rclone) (MIT); upstream describes it as not a fork. The bundled binary reports `rclone v1.76.1-telegram-v1.76.2`.
 Agents should use the tools above rather than invoking the engine directly;
 direct engine access bypasses the policy and the audit log.
 

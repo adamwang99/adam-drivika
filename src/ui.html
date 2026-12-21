@@ -955,7 +955,7 @@ $(pickerTarget).value=pickerPath;closePicker()}
 async function loadBackups(){try{const r=await api("/api/backup/profiles");const ps=r.profiles||[];
 $("bkList").innerHTML=ps.length?ps.map(p=>'<div class="queue-item"><div><b>'+esc(p.name)+'</b> '+(p.enabled?'<span class="badge ok">schedule on</span>':'<span class="badge">off</span>')
 +'<br><span class="small">'+esc(p.source)+' → '+esc(p.dest)+' · '+bkModeText(p)+' · '+bkScheduleText(p)
-+(p.last_run?'<br>Last run: '+esc(p.last_run)+' · '+esc(p.last_result||""):"")
++(p.last_run?'<br>Last run: '+esc(p.last_run)+' · '+esc(p.last_result||""):"")+((p.last_result||"").starts_with("interrupted")?'<br><span style="color:#b3261e;font-weight:600">⚠ Last backup was interrupted; it will run again automatically.</span>':"")
 +(p.last_success?'<br>Last successful backup: '+esc(p.last_success):"")+(p.last_skipped&&(!Array.isArray(p.last_skipped)||p.last_skipped.length)?'<br>Skipped sensitive files: '+esc(Array.isArray(p.last_skipped)?p.last_skipped.join(", "):p.last_skipped):"")+(p.exclude_secrets?' · sensitive files excluded':"")+(p.keep_versions?' · keep '+esc(p.keep_versions)+' versions':"")+(p.last_verify?'<br>Restore test: '+esc(p.last_verify)+' · '+esc(p.verify_result||""):"")+'</span></div>'
 +'<div class="row" style="flex:0 0 auto"><button class="btn ghost narrow" onclick="runBackup('+arg(p.name)+')">Run now</button>'
 +'<button class="btn ghost narrow" onclick="verifyBackup('+arg(p.name)+')">Restore test</button>'

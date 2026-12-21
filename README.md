@@ -65,7 +65,7 @@ Full model: [SECURITY.md](SECURITY.md).
 
 ## Status
 
-Adam Drivika is in early development, version 0.15.1, and already used daily by its makers. There is no downloadable release package yet; build from source for now. When packages are published they will include checksums, and until builds are code-signed, Windows SmartScreen may warn on first install. A dedicated OAuth client, trademark checks and signed releases are on the road to public launch.
+Adam Drivika is in early development, version 0.15.2, and already used daily by its makers. There is no downloadable release package yet; build from source for now. When packages are published they will include checksums, and until builds are code-signed, Windows SmartScreen may warn on first install. A dedicated OAuth client, trademark checks and signed releases are on the road to public launch.
 
 ## Build from source
 
@@ -99,7 +99,7 @@ Found a bug or want a feature? Please [open an issue](https://github.com/adamwan
 
 MIT. See [LICENSE](LICENSE). Free for personal and business use, including commercial use, keeping the copyright notice. Third-party components keep their own licenses.
 
-The transfer engine is [rclone-telegram](https://github.com/ismailbenhallam/rclone-telegram) v1.76.2 (MIT), a fork of [rclone](https://github.com/rclone/rclone) (MIT). Adam Drivika runs it as a separate binary next to the app; it is not part of this repository's source code.
+The transfer engine is [rclone-telegram](https://github.com/ismailbenhallam/rclone-telegram) v1.76.2 (MIT), an rclone-based build that adds a Telegram backend to [rclone](https://github.com/rclone/rclone) (MIT); upstream describes it as not a fork. The bundled binary reports `rclone v1.76.1-telegram-v1.76.2`. Adam Drivika runs it as a separate binary next to the app; it is not part of this repository's source code.
 
 ---
 

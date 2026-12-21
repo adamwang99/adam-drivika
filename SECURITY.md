@@ -2,7 +2,7 @@
 
 Adam Drivika is a local app. It runs on your computer, talks to storage
 providers you connect, and has no server of ours in the data path. This page
-describes the security model as implemented in version 0.15.1, including its
+describes the security model as implemented in version 0.15.2, including its
 limits.
 
 ## Accounts and credentials
@@ -92,7 +92,7 @@ limits.
 
 Transfers are performed by a separate engine binary placed next to the app:
 [rclone-telegram](https://github.com/ismailbenhallam/rclone-telegram)
-v1.76.2 (MIT), a fork of [rclone](https://github.com/rclone/rclone) (MIT).
+v1.76.2 (MIT), an rclone-based build that adds a Telegram backend to [rclone](https://github.com/rclone/rclone) (MIT); upstream describes it as not a fork. The bundled binary reports `rclone v1.76.1-telegram-v1.76.2`.
 It runs with your user's permissions and holds the provider configuration,
 so treat the app folder as sensitive: anyone who can read it can use your
 connected stores.
