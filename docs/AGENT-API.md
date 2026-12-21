@@ -56,6 +56,8 @@ its own switch plus explicit confirmation.
 - Every Agent API call is written to `logs/agent-audit.log` without the
   token. **Actions taken in the management UI are not audit-logged**; the
   audit log covers the Agent API only.
+- Inline store options (`store,option=value:`, `:backend:`) are rejected
+  for every tool, read or write; use plain `store:path` from the policy.
 - The read-only backup vault blocks writes, moves and deletes for agents
   and for manual UI transfer jobs alike. Agents may view and copy files out
   of the vault.

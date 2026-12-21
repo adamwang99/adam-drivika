@@ -57,6 +57,9 @@ limits.
   folder inside the store. This keeps snapshot `current`/`versions` layout
   and any pruning away from the root of a store.
 - The read-only backup vault blocks writes, moves and deletes inside it.
+- Agents may only use plain `store:path` names from the policy. Inline
+  store options such as `store,option=value:` are rejected for every
+  agent tool, read or write, so a permitted store cannot be redirected.
   That block applies to agent calls **and to manual transfer jobs** started
   from the UI. Scheduled backups still write to the backup store itself as
   configured; only the vault view is read-only. Viewing and copying files

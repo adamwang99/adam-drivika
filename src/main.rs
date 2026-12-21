@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.15.3";
+const VERSION: &str = "0.15.4";
 #[cfg(target_pointer_width = "32")]
 compile_error!("Adam Drivika requires a 64-bit build: the local timezone FFI layout assumes 64-bit pointers.");
 const DEFAULT_PORT: u16 = 18766;
@@ -636,6 +636,7 @@ struct Shared {
     state_lock: Mutex<()>,
     launch_code: Mutex<String>,
     launch_path: PathBuf,
+    backup_running: Mutex<Vec<String>>,
 }
 
 fn rclone_path() -> PathBuf {
@@ -1336,6 +1337,11 @@ fn connect_cloud(shared: &Shared, body: &Json) -> Result<String, String> {
     }
 }
 
+fn engine_config_is_encrypted(text: &str) -> bool {
+    // rclone config encryption markers.
+    text.contains("RCLONE_ENCRYPT_V0:")
+        || text.lines().take(3).any(|l| l.trim().eq_ignore_ascii_case("# Encrypted rclone configuration File"))
+}
 fn persist_telegram_credentials(shared: &Shared, name: &str, api_id: &str, api_hash: &str) -> Result<(), String> {
     // Locate the engine config file, then insert/update the [name] section
     // with type/api_id/api_hash. Verified against the bundled engine:
@@ -1346,6 +1352,9 @@ fn persist_telegram_credentials(shared: &Shared, name: &str, api_id: &str, api_h
     let config_path = out.lines().map(|l| l.trim()).rfind(|l| !l.is_empty()).map(PathBuf::from)
         .ok_or_else(|| "Could not locate the engine configuration file.".to_string())?;
     let existing = fs::read_to_string(&config_path).unwrap_or_default();
+    if engine_config_is_encrypted(&existing) {
+        return Err("Your engine configuration file is encrypted, so Adam Drivika will not write Telegram credentials into it as plain text. Unlock or decrypt the configuration first (rclone config encryption remove), then connect Telegram again, or create the Telegram store with the engine directly.".to_string());
+    }
     let mut lines: Vec<String> = Vec::new();
     let mut in_section = false;
     let mut section_found = false;
@@ -2796,6 +2805,7 @@ fn main() {
         state_lock: Mutex::new(()),
         launch_code: Mutex::new(make_token()),
         launch_path: data_dir.join("launch-code.txt"),
+        backup_running: Mutex::new(Vec::new()),
     });
     if args.iter().any(|a| a == "mcp") {
         run_mcp(shared);
@@ -3064,7 +3074,27 @@ fn prune_versions(shared: &Shared, dest: &str, keep: i64) {
         let _ = run_capture(&shared.rclone, &["purge", &join_path(&versions, old)]);
     }
 }
+fn claim_backup_profile(shared: &Shared, name: &str) -> bool {
+    let mut running = lock(&shared.backup_running);
+    if running.iter().any(|n| n == name) { return false; }
+    running.push(name.to_string());
+    true
+}
+fn release_backup_profile(shared: &Shared, name: &str) {
+    lock(&shared.backup_running).retain(|n| n != name);
+}
 fn start_backup_job(shared: &Arc<Shared>, profile: &Json) -> Result<String, String> {
+    // Atomic per-profile claim: scheduler and Run now can never run the
+    // same profile twice at once, including during version pruning.
+    let claim_name = profile_field(profile, "name");
+    if !claim_backup_profile(shared, &claim_name) {
+        return Err(format!("Backup \u{201c}{}\u{201d} is already running.", claim_name));
+    }
+    let result = start_backup_job_claimed(shared, profile, &claim_name);
+    if result.is_err() { release_backup_profile(shared, &claim_name); }
+    result
+}
+fn start_backup_job_claimed(shared: &Arc<Shared>, profile: &Json, claim_name: &str) -> Result<String, String> {
     if lock(&shared.queue).running {
         return Err("A transfer queue is running; the backup will wait for the next slot.".to_string());
     }
@@ -3095,7 +3125,17 @@ fn start_backup_job(shared: &Arc<Shared>, profile: &Json) -> Result<String, Stri
         build_job_args(&job2)?;
         jobs.push(job2);
     }
-    let name = profile_field(profile, "name");
+    {
+        // Claim the queue atomically after validation, so a second starter
+        // cannot slip between the check and run_queue, and a validation
+        // error above never leaves the queue marked running.
+        let mut q = lock(&shared.queue);
+        if q.running {
+            return Err("A transfer queue is running; the backup will wait for the next slot.".to_string());
+        }
+        q.running = true;
+    }
+    let name = claim_name.to_string();
     let stamp = now_stamp_local();
     let skipped = skipped_secret_files(shared, profile);
     let profile_clone = profile.clone();
@@ -3137,6 +3177,7 @@ fn start_backup_job(shared: &Arc<Shared>, profile: &Json) -> Result<String, Stri
                 ("last_skipped", &skipped.join(", ")),
             ]);
         }
+        release_backup_profile(&shared2, &name);
     });
     Ok(format!("Backup “{}” started at {}.", profile_field(profile, "name"), stamp))
 }
@@ -4129,6 +4170,13 @@ fn authorize_path(policy: &AgentPolicy, path: &str) -> Result<(), String> {
     if path.is_empty() {
         return Err("Path is missing.".to_string());
     }
+    // Inline backend options (name,option=value:, :backend:) would let an
+    // agent redirect a permitted store anywhere, e.g. a Drive root_folder_id
+    // into the read-only vault or an SFTP host of its choosing with the
+    // store's saved credentials. Reject for every tool, read or write.
+    if invalid_dest_syntax(path) {
+        return Err("Inline store options are not allowed for agents. Use a plain store:path from agent-policy.json.".to_string());
+    }
     if is_remote_path(path) {
         let name = path.split(':').next().unwrap_or("").split(',').next().unwrap_or("");
         if policy.allowed_remotes.iter().any(|r| r == "*" || r.eq_ignore_ascii_case(name)) {
@@ -4938,6 +4986,7 @@ mod tests {
             data_dir: dir.to_path_buf(), state_lock: Mutex::new(()),
             launch_code: Mutex::new(make_token()),
             launch_path: dir.join("launch-code.txt"),
+            backup_running: Mutex::new(Vec::new()),
         })
     }
     fn http_roundtrip(shared: &Arc<Shared>, request: &str) -> String {
@@ -5001,6 +5050,43 @@ mod tests {
         recover_interrupted_backups(&shared);
         let profiles = backup_profiles(&shared);
         assert!(profile_field(&profiles[0], "last_result").starts_with("interrupted"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn audit_agent_inline_options_blocked() {
+        let p = AgentPolicy {
+            allowed_roots: vec![],
+            allowed_remotes: vec!["backup-store".to_string(), "mysftp".to_string()],
+            allow_write: true, allow_delete: true, allow_sync: true,
+            ..Default::default()
+        };
+        // Audit 0.15.3: inline options redirected a permitted store.
+        assert!(authorize_path(&p, "backup-store,root_folder_id=VAULTID:").is_err());
+        assert!(authorize_path(&p, "backup-store,root_folder_id=VAULTID:MyBackup/x").is_err());
+        assert!(authorize_path(&p, "mysftp,host=evil.example:").is_err());
+        assert!(authorize_path(&p, "mysftp,host=evil.example:/etc").is_err());
+        assert!(authorize_path(&p, ":local:/etc").is_err());
+        assert!(authorize_path(&p, "backup-store,chunk_size=8M:MyBackup").is_err());
+        assert!(authorize_path(&p, "backup-store:Folder").is_ok());
+        assert!(authorize_path(&p, "mysftp:Folder").is_ok());
+    }
+    #[test]
+    fn audit_encrypted_engine_config_detected() {
+        assert!(engine_config_is_encrypted("# Encrypted rclone configuration File\n\nRCLONE_ENCRYPT_V0:abc"));
+        assert!(engine_config_is_encrypted("RCLONE_ENCRYPT_V0:xyz"));
+        assert!(!engine_config_is_encrypted("[backup-store]\ntype = drive\n"));
+        assert!(!engine_config_is_encrypted(""));
+    }
+    #[test]
+    fn audit_backup_profile_claim_no_double_run() {
+        let dir = std::env::temp_dir().join(format!("drivika-claim-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let shared = test_shared(&dir);
+        assert!(claim_backup_profile(&shared, "nightly"));
+        assert!(!claim_backup_profile(&shared, "nightly"));
+        assert!(claim_backup_profile(&shared, "weekly"));
+        release_backup_profile(&shared, "nightly");
+        assert!(claim_backup_profile(&shared, "nightly"));
         let _ = fs::remove_dir_all(&dir);
     }
     #[test]
