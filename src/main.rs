@@ -3,17 +3,18 @@
 // The app never reads Google passwords or tokens: OAuth stays in the engine
 // configuration on the user's own machine.
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.15.0";
+const VERSION: &str = "0.15.1";
 const DEFAULT_PORT: u16 = 18766;
 
-// ---------- JSON toi thieu ----------
+// ---------- Minimal JSON ----------
 #[derive(Clone, Debug)]
 enum Json {
     Null,
@@ -47,6 +48,7 @@ impl Json {
 struct Parser {
     chars: Vec<char>,
     pos: usize,
+    depth: usize,
 }
 impl Parser {
     fn ws(&mut self) {
@@ -58,101 +60,138 @@ impl Parser {
         self.ws();
         self.chars.get(self.pos).copied().unwrap_or('\0')
     }
-    fn value(&mut self) -> Json {
+    fn value(&mut self) -> Result<Json, String> {
+        if self.depth > 128 {
+            return Err("JSON is nested too deeply.".to_string());
+        }
         match self.peek() {
             '{' => {
                 self.pos += 1;
+                self.depth += 1;
                 let mut obj = Vec::new();
-                loop {
+                let result = (|| {
                     if self.peek() == '}' {
                         self.pos += 1;
-                        break;
+                        return Ok(Json::Obj(obj));
                     }
-                    let key = if let Json::Str(s) = self.value() { s } else { String::new() };
-                    if self.peek() == ':' {
+                    loop {
+                        if self.peek() != '"' {
+                            return Err("Invalid JSON object key.".to_string());
+                        }
+                        let key = self.string()?;
+                        if self.peek() != ':' {
+                            return Err("Invalid JSON object: missing colon.".to_string());
+                        }
                         self.pos += 1;
+                        let val = self.value()?;
+                        obj.push((key, val));
+                        match self.peek() {
+                            ',' => { self.pos += 1; }
+                            '}' => { self.pos += 1; break; }
+                            _ => return Err("Invalid JSON object.".to_string()),
+                        }
                     }
-                    let val = self.value();
-                    obj.push((key, val));
-                    if self.peek() == ',' {
-                        self.pos += 1;
-                    }
-                }
-                Json::Obj(obj)
+                    Ok(Json::Obj(obj))
+                })();
+                self.depth -= 1;
+                result
             }
             '[' => {
                 self.pos += 1;
+                self.depth += 1;
                 let mut arr = Vec::new();
-                loop {
+                let result = (|| {
                     if self.peek() == ']' {
                         self.pos += 1;
-                        break;
+                        return Ok(Json::Arr(arr));
                     }
-                    arr.push(self.value());
-                    if self.peek() == ',' {
-                        self.pos += 1;
+                    loop {
+                        arr.push(self.value()?);
+                        match self.peek() {
+                            ',' => { self.pos += 1; }
+                            ']' => { self.pos += 1; break; }
+                            _ => return Err("Invalid JSON array.".to_string()),
+                        }
                     }
-                }
-                Json::Arr(arr)
+                    Ok(Json::Arr(arr))
+                })();
+                self.depth -= 1;
+                result
             }
-            '"' => Json::Str(self.string()),
-            't' => {
-                self.pos += 4;
-                Json::Bool(true)
-            }
-            'f' => {
-                self.pos += 5;
-                Json::Bool(false)
-            }
-            'n' => {
-                self.pos += 4;
-                Json::Null
-            }
-            _ => {
+            '"' => Ok(Json::Str(self.string()?)),
+            't' => self.literal("true", Json::Bool(true)),
+            'f' => self.literal("false", Json::Bool(false)),
+            'n' => self.literal("null", Json::Null),
+            '-' | '0'..='9' => {
                 let start = self.pos;
                 while self.pos < self.chars.len()
                     && matches!(self.chars[self.pos], '-' | '+' | '.' | 'e' | 'E' | '0'..='9')
                 {
                     self.pos += 1;
                 }
-                let s: String = self.chars[start..self.pos].iter().collect();
-                Json::Num(s.parse().unwrap_or(0.0))
+                let text: String = self.chars[start..self.pos].iter().collect();
+                text.parse::<f64>()
+                    .map(Json::Num)
+                    .map_err(|_| "Invalid JSON number.".to_string())
             }
+            _ => Err("Invalid or truncated JSON.".to_string()),
         }
     }
-    fn string(&mut self) -> String {
-        // gia dinh char hien tai la dau nhay kep
+    fn literal(&mut self, word: &str, value: Json) -> Result<Json, String> {
+        for expected in word.chars() {
+            if self.chars.get(self.pos).copied() != Some(expected) {
+                return Err("Invalid or truncated JSON literal.".to_string());
+            }
+            self.pos += 1;
+        }
+        Ok(value)
+    }
+    fn string(&mut self) -> Result<String, String> {
+        if self.chars.get(self.pos).copied() != Some('"') {
+            return Err("Invalid JSON string.".to_string());
+        }
         self.pos += 1;
         let mut out = String::new();
-        while self.pos < self.chars.len() {
-            let c = self.chars[self.pos];
+        loop {
+            let c = match self.chars.get(self.pos).copied() {
+                Some(c) => c,
+                None => return Err("Truncated JSON string.".to_string()),
+            };
             self.pos += 1;
             match c {
                 '"' => break,
                 '\\' => {
-                    let e = self.chars.get(self.pos).copied().unwrap_or('\0');
+                    let e = match self.chars.get(self.pos).copied() {
+                        Some(e) => e,
+                        None => return Err("Truncated JSON escape.".to_string()),
+                    };
                     self.pos += 1;
                     match e {
+                        '"' => out.push('"'),
+                        '\\' => out.push('\\'),
+                        '/' => out.push('/'),
                         'n' => out.push('\n'),
                         'r' => out.push('\r'),
                         't' => out.push('\t'),
                         'b' => out.push('\u{0008}'),
                         'f' => out.push('\u{000C}'),
                         'u' => {
-                            let hex: String = self.chars[self.pos..(self.pos + 4).min(self.chars.len())]
-                                .iter()
-                                .collect();
+                            let hex: String = self.chars.get(self.pos..self.pos + 4)
+                                .ok_or("Truncated JSON unicode escape.")?
+                                .iter().collect();
+                            if !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+                                return Err("Invalid JSON unicode escape.".to_string());
+                            }
                             self.pos += 4;
-                            let mut code = u32::from_str_radix(&hex, 16).unwrap_or(0xFFFD);
-                            // cap surrogate
+                            let mut code = u32::from_str_radix(&hex, 16)
+                                .map_err(|_| "Invalid JSON unicode escape.".to_string())?;
                             if (0xD800..0xDC00).contains(&code)
                                 && self.chars.get(self.pos) == Some(&'\\')
                                 && self.chars.get(self.pos + 1) == Some(&'u')
                             {
-                                let hex2: String = self.chars
-                                    [(self.pos + 2)..(self.pos + 6).min(self.chars.len())]
-                                    .iter()
-                                    .collect();
+                                let hex2: String = self.chars.get(self.pos + 2..self.pos + 6)
+                                    .ok_or("Truncated JSON unicode escape.")?
+                                    .iter().collect();
                                 if let Ok(lo) = u32::from_str_radix(&hex2, 16) {
                                     if (0xDC00..0xE000).contains(&lo) {
                                         code = 0x10000 + ((code - 0xD800) << 10) + (lo - 0xDC00);
@@ -162,21 +201,32 @@ impl Parser {
                             }
                             out.push(char::from_u32(code).unwrap_or('\u{FFFD}'));
                         }
-                        other => out.push(other),
+                        _ => return Err("Invalid JSON escape.".to_string()),
                     }
                 }
+                c if (c as u32) < 0x20 => return Err("Control character in JSON string.".to_string()),
                 other => out.push(other),
             }
         }
-        out
+        Ok(out)
     }
 }
+fn parse_json_result(text: &str) -> Result<Json, String> {
+    if text.len() > 4_000_000 {
+        return Err("JSON input is too large.".to_string());
+    }
+    let mut p = Parser { chars: text.chars().collect(), pos: 0, depth: 0 };
+    let value = p.value()?;
+    p.ws();
+    if p.pos != p.chars.len() {
+        return Err("Trailing data after JSON value.".to_string());
+    }
+    Ok(value)
+}
 fn parse_json(text: &str) -> Json {
-    let mut p = Parser {
-        chars: text.chars().collect(),
-        pos: 0,
-    };
-    p.value()
+    // Internal state files and engine output: invalid data reads as empty
+    // instead of crashing. Request bodies use parse_json_result instead.
+    parse_json_result(text).unwrap_or(Json::Null)
 }
 fn js(s: &str) -> String {
     let mut out = String::from("\"");
@@ -195,7 +245,106 @@ fn js(s: &str) -> String {
     out
 }
 
-// ---------- Tien ich ----------
+// ---------- Shared safety helpers ----------
+// Lock without panicking if another thread panicked while holding it.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+// Background child processes must not flash a console window on Windows.
+fn command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
+    #[allow(unused_mut)]
+    let mut cmd = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+// Atomic state write: temp file in the same folder, fsync, rename over.
+// State and secrets get owner-only permissions on Unix.
+fn write_state_file(path: &Path, text: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| format!("Could not create {}: {}", parent.display(), e))?;
+        }
+    }
+    let tmp = path.with_extension(format!("tmp-{}", make_token()));
+    {
+        let mut f = File::create(&tmp).map_err(|e| format!("Could not write {}: {}", tmp.display(), e))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = f.set_permissions(fs::Permissions::from_mode(0o600));
+        }
+        f.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+        f.sync_all().map_err(|e| e.to_string())?;
+    }
+    #[cfg(windows)]
+    {
+        // MoveFileExW with REPLACE_EXISTING keeps the swap atomic on Windows.
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        extern "system" { fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32; }
+        let from: Vec<u16> = tmp.as_os_str().encode_wide().chain([0]).collect();
+        let to: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let ok = unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0x1 | 0x8) };
+        if ok == 0 {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("Could not replace {}", path.display()));
+        }
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    {
+        fs::rename(&tmp, path).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            format!("Could not replace {}: {}", path.display(), e)
+        })
+    }
+}
+// 32 bytes from the operating system random source, hex encoded.
+fn os_random_hex() -> String {
+    let mut buf = [0u8; 32];
+    #[cfg(unix)]
+    {
+        if let Ok(mut f) = File::open("/dev/urandom") {
+            if f.read_exact(&mut buf).is_ok() {
+                return buf.iter().map(|b| format!("{:02x}", b)).collect();
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "bcrypt")]
+        extern "system" {
+            fn BCryptGenRandom(alg: *mut std::ffi::c_void, buf: *mut u8, len: u32, flags: u32) -> i32;
+        }
+        // BCRYPT_USE_SYSTEM_PREFERRED_RNG = 0x2, algorithm handle may be null.
+        let status = unsafe { BCryptGenRandom(std::ptr::null_mut(), buf.as_mut_ptr(), 32, 0x2) };
+        if status == 0 {
+            return buf.iter().map(|b| format!("{:02x}", b)).collect();
+        }
+    }
+    // Last-resort fallback (should never happen on supported systems):
+    // mix time, pid and a process counter through SHA-256.
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let seed = format!("{}-{}-{}", now_epoch_secs(), std::process::id(), n);
+    sha256_hex(seed.as_bytes())
+}
+fn make_token() -> String {
+    os_random_hex()
+}
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() { return false; }
+    let mut diff = 0u8;
+    for i in 0..a.len() { diff |= a[i] ^ b[i]; }
+    diff == 0
+}
+
+// ---------- Utilities ----------
 // Local time zone of the user's own computer, read from the operating
 // system at call time (no timezone crate): localtime_r on Linux/macOS,
 // GetTimeZoneInformation on Windows. The offset therefore follows the
@@ -302,7 +451,7 @@ fn now_stamp_local() -> String {
     local_parts(now_epoch_secs(), local_tz().offset_secs).0
 }
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    // Thuat toan Howard Hinnant, z = so ngay tu 1970-01-01.
+    // Howard Hinnant algorithm, z = days since 1970-01-01.
     let z = z + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;
     let doe = (z - era * 146097) as u64;
@@ -321,7 +470,7 @@ fn is_remote_path(s: &str) -> bool {
     }
     if let Some(idx) = s.find(':') {
         if idx <= 1 {
-            return false; // o dia Windows C:\...
+            return false; // Windows drive C:\...
         }
         let name = &s[..idx];
         return name
@@ -367,14 +516,65 @@ fn extract_drive_link(s: &str) -> Option<(&'static str, String)> {
     }
     None
 }
+// One normalization for every safety check (drive root, vault, agent
+// policy): unify slashes, drop "." segments, resolve ".." lexically, and
+// compare remote names / Windows drive letters case-insensitively.
+// Returns (prefix, segments, case_insensitive). Prefix is "remote:name:",
+// "drive:d:", "unc://server/share", "/" for POSIX absolute, "" for relative.
+fn normalize_any(path: &str) -> (String, Vec<String>, bool) {
+    let raw = path.trim().replace('\\', "/");
+    let (prefix, rest, ci) = if is_remote_path(&raw) {
+        let idx = raw.find(':').unwrap();
+        (format!("remote:{}:", raw[..idx].to_lowercase()), raw[idx + 1..].to_string(), true)
+    } else if raw.len() >= 2 && raw.as_bytes()[1] == b':' && raw.as_bytes()[0].is_ascii_alphabetic() {
+        (format!("drive:{}:", (raw.as_bytes()[0] as char).to_ascii_lowercase()), raw[2..].to_string(), true)
+    } else if let Some(unc) = raw.strip_prefix("//") {
+        let mut it = unc.splitn(3, '/');
+        let server = it.next().unwrap_or("").to_lowercase();
+        let share = it.next().unwrap_or("").to_lowercase();
+        (format!("unc://{}/{}", server, share), it.next().unwrap_or("").to_string(), true)
+    } else if raw.starts_with('/') {
+        ("/".to_string(), raw.clone(), cfg!(windows))
+    } else {
+        (String::new(), raw.clone(), false)
+    };
+    let mut parts: Vec<String> = Vec::new();
+    for seg in rest.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => { parts.pop(); }
+            other => parts.push(if ci { other.to_lowercase() } else { other.to_string() }),
+        }
+    }
+    (prefix, parts, ci)
+}
+fn normalize_key(path: &str) -> String {
+    let (prefix, parts, _) = normalize_any(path);
+    if prefix == "/" {
+        format!("/{}", parts.join("/"))
+    } else if prefix.is_empty() {
+        parts.join("/")
+    } else {
+        format!("{}/{}", prefix, parts.join("/"))
+    }
+}
 fn dest_is_root(dest: &str) -> bool {
     let d = dest.trim();
-    d == "/"
-        || d == "\\"
-        || d.ends_with(":/")
-        || d.ends_with(":\\")
-        || (is_remote_path(d) && d.split(':').nth(1).map(|p| p.trim_matches('/').is_empty()).unwrap_or(false))
-        || (d.len() == 3 && d.as_bytes()[1] == b':')
+    if d.is_empty() { return true; }
+    let (prefix, parts, _) = normalize_any(d);
+    if !parts.is_empty() {
+        // A symlink/junction pointing at a filesystem root is still a root.
+        if prefix == "/" || prefix.starts_with("drive:") {
+            if let Ok(canon) = fs::canonicalize(d) {
+                if canon.parent().is_none() { return true; }
+            }
+        }
+        return false;
+    }
+    // No segments left: remote root, drive root (D:, D:\, D:\.), POSIX
+    // root (/, /., //, /home/..), UNC share root, or a relative "." / ".."
+    // that resolves to the current folder. All are unsafe sync targets.
+    true
 }
 fn quote_arg(a: &str) -> String {
     if a.is_empty() || a.chars().any(|c| c.is_whitespace() || c == '"') {
@@ -384,7 +584,7 @@ fn quote_arg(a: &str) -> String {
     }
 }
 
-// ---------- Trang thai hang doi ----------
+// ---------- Queue state ----------
 #[derive(Clone)]
 struct JobInfo {
     source: String,
@@ -417,6 +617,9 @@ struct Shared {
     discord_manifest_path: PathBuf,
     backup_path: PathBuf,
     agent_token: String,
+    data_dir: PathBuf,
+    state_lock: Mutex<()>,
+    launch_code: Mutex<String>,
 }
 
 fn rclone_path() -> PathBuf {
@@ -438,7 +641,7 @@ fn rclone_path() -> PathBuf {
     PathBuf::from(if cfg!(windows) { "rclone.exe" } else { "rclone" })
 }
 fn run_capture(rclone: &Path, args: &[&str]) -> Result<String, String> {
-    let out = Command::new(rclone)
+    let out = command(rclone)
         .args(args)
         .output()
         .map_err(|e| format!("Could not run the transfer engine ({}): {}", rclone.display(), e))?;
@@ -465,7 +668,7 @@ fn list_remotes(rclone: &Path) -> Vec<String> {
     }
 }
 
-// ---------- Dung lenh rclone cho mot cap ----------
+// ---------- Build the engine command for one pair ----------
 fn build_job_args(job: &Json) -> Result<Vec<String>, String> {
     let source_raw = job.get("source").map(|v| v.as_str()).unwrap_or("").trim().to_string();
     let dest_raw = job.get("dest").map(|v| v.as_str()).unwrap_or("").trim().to_string();
@@ -508,8 +711,8 @@ fn build_job_args(job: &Json) -> Result<Vec<String>, String> {
             args.push("-v".to_string());
             return Ok(args);
         }
-        // Link thu muc: doc bang mot Drive da ket noi (ke ca chi-doc).
-        // Khong nhung API key dung chung vao app.
+        // Folder link: read through a connected Drive (read-only works).
+        // No shared API key is embedded in the app.
         let via = job.get("via_remote").map(|v| v.as_str()).unwrap_or("").trim().to_string();
         if via.is_empty() {
             return Err("A Drive folder link needs a connected Drive to read it (read-only works). Connect a Drive first, then choose it in “Drive used to read the link”.".to_string());
@@ -520,6 +723,7 @@ fn build_job_args(job: &Json) -> Result<Vec<String>, String> {
     finish_transfer_args(source_raw, dest_raw, &mode, dry, checksum, exclude_secrets, transfers, &speed, extra_flags)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn finish_transfer_args(
     source: String,
     dest: String,
@@ -554,8 +758,8 @@ fn finish_transfer_args(
     }
     args.push("--server-side-across-configs".to_string());
     args.push(format!("--transfers={}", transfers));
-    // Ho so toc do: nhieu file nho can checkers cao, file lon can chunk lon.
-    // Chunk lon nhan so luong la RAM dem, nen nhanh nhat giu 128M x 8 luong.
+    // Speed profiles: many small files need checkers, large files need chunks.
+    // Chunk size times transfers is buffer RAM; fastest keeps 128M x 8.
     match speed {
         "fast" => {
             args.push("--checkers=32".to_string());
@@ -593,9 +797,56 @@ fn finish_transfer_args(
     Ok(args)
 }
 
+// A single-file Drive link can save Google's HTML confirmation page
+// instead of the file. Detect that so the job reports an error, not done.
+fn drive_link_saved_html(shared: &Shared, dest: &str) -> bool {
+    let looks_html = |text: &str| {
+        let head = text.trim_start().to_lowercase();
+        head.starts_with("<!doctype html") || head.starts_with("<html")
+    };
+    if is_remote_path(dest) {
+        if let Ok(text) = run_capture(&shared.rclone, &["lsjson", dest]) {
+            let items = parse_json(text.trim()).as_arr();
+            return items.iter().any(|i| {
+                i.get("MimeType").map(|v| v.as_str()).unwrap_or("") == "text/html"
+            });
+        }
+        return false;
+    }
+    let path = Path::new(dest);
+    let check_file = |f: &Path| -> bool {
+        let mut buf = [0u8; 512];
+        match File::open(f).and_then(|mut fh| fh.read(&mut buf)) {
+            Ok(n) => looks_html(&String::from_utf8_lossy(&buf[..n])),
+            Err(_) => false,
+        }
+    };
+    if path.is_file() {
+        return check_file(path);
+    }
+    if path.is_dir() {
+        if let Ok(entries) = fs::read_dir(path) {
+            let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
+            for e in entries.flatten() {
+                if let Ok(m) = e.metadata() {
+                    if m.is_file() {
+                        let t = m.modified().unwrap_or(UNIX_EPOCH);
+                        if newest.as_ref().map(|(nt, _)| t > *nt).unwrap_or(true) {
+                            newest = Some((t, e.path()));
+                        }
+                    }
+                }
+            }
+            if let Some((_, f)) = newest {
+                return check_file(&f);
+            }
+        }
+    }
+    false
+}
 fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
     {
-        let mut q = shared.queue.lock().unwrap();
+        let mut q = lock(&shared.queue);
         q.running = true;
         q.stop_requested = false;
         q.jobs = inputs
@@ -612,9 +863,10 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
             .collect();
     }
     let _ = fs::create_dir_all(&shared.log_dir);
+    prune_logs(&shared.log_dir);
     for idx in 0..inputs.len() {
-        if shared.queue.lock().unwrap().stop_requested {
-            let mut q = shared.queue.lock().unwrap();
+        if lock(&shared.queue).stop_requested {
+            let mut q = lock(&shared.queue);
             for j in q.jobs.iter_mut().skip(idx) {
                 j.status = "stopped".to_string();
             }
@@ -623,11 +875,25 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
         let log_path = shared
             .log_dir
             .join(format!("job-{}-{}.log", now_stamp_local(), idx + 1));
+        // Manual and agent jobs may never write into the read-only vault;
+        // only scheduled backup profiles (flagged internally) may.
+        let is_backup_profile = inputs[idx].get("_backup_profile").map(|v| v.as_bool()).unwrap_or(false);
+        if !is_backup_profile {
+            let dest = inputs[idx].get("dest").map(|v| v.as_str()).unwrap_or("");
+            if let Err(e) = guard_vault_write(&shared, dest) {
+                let _ = fs::write(&log_path, format!("BLOCKED: {}\n", e));
+                let mut q = lock(&shared.queue);
+                q.jobs[idx].status = "error".to_string();
+                q.jobs[idx].log_path = log_path.to_string_lossy().to_string();
+                q.jobs[idx].command = e;
+                continue;
+            }
+        }
         let args = match build_job_args(&inputs[idx]) {
             Ok(a) => a,
             Err(e) => {
                 let _ = fs::write(&log_path, format!("CONFIGURATION ERROR: {}\n", e));
-                let mut q = shared.queue.lock().unwrap();
+                let mut q = lock(&shared.queue);
                 q.jobs[idx].status = "error".to_string();
                 q.jobs[idx].log_path = log_path.to_string_lossy().to_string();
                 continue;
@@ -639,7 +905,7 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
             args.iter().map(|a| quote_arg(a)).collect::<Vec<_>>().join(" ")
         );
         {
-            let mut q = shared.queue.lock().unwrap();
+            let mut q = lock(&shared.queue);
             q.jobs[idx].status = "running".to_string();
             q.jobs[idx].log_path = log_path.to_string_lossy().to_string();
             q.jobs[idx].command = display.clone();
@@ -647,7 +913,7 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
         let log_file = match File::create(&log_path) {
             Ok(f) => f,
             Err(e) => {
-                let mut q = shared.queue.lock().unwrap();
+                let mut q = lock(&shared.queue);
                 q.jobs[idx].status = "error".to_string();
                 q.jobs[idx].command = format!("{} | could not create log: {}", display, e);
                 continue;
@@ -657,12 +923,12 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
         let log_err = match log_file.try_clone() {
             Ok(f) => f,
             Err(_) => {
-                let mut q = shared.queue.lock().unwrap();
+                let mut q = lock(&shared.queue);
                 q.jobs[idx].status = "error".to_string();
                 continue;
             }
         };
-        let child = Command::new(&shared.rclone)
+        let child = command(&shared.rclone)
             .args(&args)
             .stdout(Stdio::from(log_file))
             .stderr(Stdio::from(log_err))
@@ -671,16 +937,16 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
             Ok(c) => c,
             Err(e) => {
                 let _ = fs::write(&log_path, format!("Could not run the transfer engine: {}\n", e));
-                let mut q = shared.queue.lock().unwrap();
+                let mut q = lock(&shared.queue);
                 q.jobs[idx].status = "error".to_string();
                 continue;
             }
         };
-        *shared.child.lock().unwrap() = Some(child);
+        *lock(&shared.child) = Some(child);
         let exit_code: Option<i32>;
         loop {
             std::thread::sleep(Duration::from_millis(250));
-            let mut guard = shared.child.lock().unwrap();
+            let mut guard = lock(&shared.child);
             match guard.as_mut().map(|c| c.try_wait()) {
                 Some(Ok(Some(status))) => {
                     exit_code = status.code();
@@ -699,8 +965,21 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
                 }
             }
         }
-        let stopped = shared.queue.lock().unwrap().stop_requested;
-        let mut q = shared.queue.lock().unwrap();
+        let mut exit_code = exit_code;
+        if exit_code == Some(0) {
+            let src = inputs[idx].get("source").map(|v| v.as_str()).unwrap_or("");
+            let dst = inputs[idx].get("dest").map(|v| v.as_str()).unwrap_or("");
+            if extract_drive_link(src).map(|(k, _)| k) == Some("file")
+                && drive_link_saved_html(&shared, dst)
+            {
+                exit_code = Some(1);
+                if let Ok(mut f) = fs::OpenOptions::new().append(true).open(&log_path) {
+                    let _ = writeln!(f, "ERROR: Google returned a confirmation web page instead of the file (large-file virus-scan page). Nothing usable was downloaded; connect the Drive and copy the file from the store instead.");
+                }
+            }
+        }
+        let stopped = lock(&shared.queue).stop_requested;
+        let mut q = lock(&shared.queue);
         q.jobs[idx].exit_code = exit_code;
         q.jobs[idx].status = if stopped && exit_code != Some(0) {
             "stopped".to_string()
@@ -710,11 +989,11 @@ fn run_queue(shared: Arc<Shared>, inputs: Vec<Json>) {
             "error".to_string()
         };
     }
-    let mut q = shared.queue.lock().unwrap();
+    let mut q = lock(&shared.queue);
     q.running = false;
 }
 
-// ---------- Soi dung luong ----------
+// ---------- Size inspection ----------
 fn dir_size(path: &Path) -> (u64, u64) {
     let mut bytes: u64 = 0;
     let mut files: u64 = 0;
@@ -779,7 +1058,7 @@ fn scan_local(path: &str) -> Result<String, String> {
         });
         items = results;
     }
-    items.sort_by(|a, b| b.2.cmp(&a.2));
+    items.sort_by_key(|b| std::cmp::Reverse(b.2));
     let total: u64 = items.iter().map(|i| i.2).sum();
     let total_files: u64 = items.iter().map(|i| i.3).sum();
     items.truncate(40);
@@ -827,7 +1106,7 @@ fn scan_remote(shared: &Shared, path: &str) -> Result<String, String> {
             }
         }
     }
-    items.sort_by(|a, b| b.2.cmp(&a.2));
+    items.sort_by_key(|b| std::cmp::Reverse(b.2));
     Ok(items_json(total, count, &items, about.trim()))
 }
 
@@ -841,19 +1120,49 @@ fn status_json(shared: &Shared) -> String {
         .map(|t| t.lines().last().unwrap_or("").trim().to_string())
         .unwrap_or_default();
     format!(
-        "{{\"ok\":true,\"version\":{},\"rclone\":{},\"rclone_path\":{},\"config_path\":{},\"os\":{},\"timezone\":{},\"remotes\":[{}]}}",
+        "{{\"ok\":true,\"version\":{},\"rclone\":{},\"rclone_path\":{},\"config_path\":{},\"data_dir\":{},\"os\":{},\"timezone\":{},\"remotes\":[{}]}}",
         js(VERSION),
         js(&version),
         js(&shared.rclone.to_string_lossy()),
         js(&config),
+        js(&shared.data_dir.to_string_lossy()),
         js(std::env::consts::OS),
         timezone_json(),
         remotes.iter().map(|r| js(r)).collect::<Vec<_>>().join(",")
     )
 }
+fn read_log_tail(path: &Path, max_bytes: u64) -> String {
+    let mut f = match File::open(path) { Ok(f) => f, Err(_) => return String::new() };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    if len > max_bytes {
+        let _ = f.seek(SeekFrom::Start(len - max_bytes));
+    }
+    let mut buf = Vec::new();
+    let _ = f.take(max_bytes).read_to_end(&mut buf);
+    String::from_utf8_lossy(&buf).to_string()
+}
+// Keep the newest 200 job logs and rotate the audit log past 5 MB.
+fn prune_logs(log_dir: &Path) {
+    if let Ok(entries) = fs::read_dir(log_dir) {
+        let mut logs: Vec<(std::time::SystemTime, PathBuf)> = entries
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("job-"))
+            .filter_map(|e| e.metadata().ok().and_then(|m| m.modified().ok()).map(|t| (t, e.path())))
+            .collect();
+        logs.sort();
+        while logs.len() > 200 {
+            let (_, path) = logs.remove(0);
+            let _ = fs::remove_file(path);
+        }
+    }
+    let audit = log_dir.join("agent-audit.log");
+    if fs::metadata(&audit).map(|m| m.len()).unwrap_or(0) > 5_000_000 {
+        let _ = fs::rename(&audit, log_dir.join("agent-audit.log.1"));
+    }
+}
 fn jobs_json(shared: &Shared) -> String {
     let (running, jobs) = {
-        let q = shared.queue.lock().unwrap();
+        let q = lock(&shared.queue);
         (q.running, q.jobs.clone())
     };
     let arr: Vec<String> = jobs
@@ -862,7 +1171,7 @@ fn jobs_json(shared: &Shared) -> String {
             let log = if j.log_path.is_empty() {
                 String::new()
             } else {
-                fs::read_to_string(&j.log_path).unwrap_or_default()
+                read_log_tail(Path::new(&j.log_path), 256 * 1024)
             };
             let tail: String = {
                 let clean = log.replace('\r', "\n");
@@ -904,7 +1213,7 @@ fn connect_drive(shared: &Shared, body: &Json) -> Result<String, String> {
     if cfg!(windows) {
         let bat = std::env::temp_dir().join(format!("adam-drivika-connect-{}.bat", name));
         let content = format!(
-            "@echo off\r\nchcp 65001 >nul\r\necho Dang ket noi Google Drive: {}\r\necho Trinh duyet se mo trang dang nhap Google. Man hinh hien ten rclone la dung, vi day la loi ma nguon mo.\r\necho.\r\n\"{}\" config create {} drive {}\r\necho.\r\necho Xong thi dong cua so nay, quay lai Adam Drivika va bam Tai lai trang.\r\npause\r\n",
+            "@echo off\r\nchcp 65001 >nul\r\necho Connecting Google Drive: {}\r\necho Your browser will open the Google sign-in page. Sign in there; the app never sees your password.\r\necho.\r\n\"{}\" config create {} drive {}\r\necho.\r\necho When done, close this window, return to Adam Drivika and reload the page.\r\npause\r\ndel \"%~f0\"\r\n",
             name, rclone_disp, name, scope
         );
         fs::write(&bat, content).map_err(|e| e.to_string())?;
@@ -917,13 +1226,13 @@ fn connect_drive(shared: &Shared, body: &Json) -> Result<String, String> {
             js("Connection window opened. Sign in to Google in your browser, then come back and reload this page.")
         ))
     } else {
-        // Linux: thu mo terminal, khong duoc thi tra lenh de chay tay.
+        // Linux: try a terminal, else return the command to run manually.
         let cmdline = format!("{} config create {} drive {}", quote_arg(&rclone_disp), name, scope);
         for term in ["xterm", "gnome-terminal", "konsole"] {
             let spawned = if term == "gnome-terminal" {
-                Command::new(term).args(["--", "bash", "-lc", &format!("{}; read -p 'Nhan Enter de dong' _", cmdline)]).spawn()
+                Command::new(term).args(["--", "bash", "-lc", &format!("{}; read -p 'Press Enter to close' _", cmdline)]).spawn()
             } else {
-                Command::new(term).args(["-e", "bash", "-lc", &format!("{}; read -p 'Nhan Enter de dong' _", cmdline)]).spawn()
+                Command::new(term).args(["-e", "bash", "-lc", &format!("{}; read -p 'Press Enter to close' _", cmdline)]).spawn()
             };
             if spawned.is_ok() {
                 return Ok(format!(
@@ -975,7 +1284,7 @@ fn connect_cloud(shared: &Shared, body: &Json) -> Result<String, String> {
     if cfg!(windows) {
         let bat = std::env::temp_dir().join(format!("adam-drivika-connect-{}.bat", name));
         let content = format!(
-            "@echo off\r\nchcp 65001 >nul\r\necho Connecting {}: {}\r\necho Your browser will open the {} sign-in page. Sign in there; the app never sees your password.\r\necho.\r\n\"{}\" config create {} {}\r\necho.\r\necho When done, close this window, return to Adam Drivika and reload the page.\r\npause\r\n",
+            "@echo off\r\nchcp 65001 >nul\r\necho Connecting {}: {}\r\necho Your browser will open the {} sign-in page. Sign in there; the app never sees your password.\r\necho.\r\n\"{}\" config create {} {}\r\necho.\r\necho When done, close this window, return to Adam Drivika and reload the page.\r\npause\r\ndel \"%~f0\"\r\n",
             label, name, label, rclone_disp, name, provider
         );
         fs::write(&bat, content).map_err(|e| e.to_string())?;
@@ -1026,25 +1335,40 @@ fn connect_telegram(shared: &Shared, body: &Json) -> Result<String, String> {
     check_duplicate_email(shared, &name, &email, body.get("confirm_duplicate").map(|v| v.as_bool()).unwrap_or(false))?;
     if !email.is_empty() { declare_account_email(shared, &name, &email)?; }
     let rclone_disp = shared.rclone.to_string_lossy().to_string();
+    // The API hash travels in the child process environment, never in a
+    // .bat file or on a command line other processes can read. The engine
+    // reads RCLONE_CONFIG_<NAME>_API_ID / _API_HASH for this remote.
+    let env_prefix = format!("RCLONE_CONFIG_{}", name.to_uppercase().replace('-', "_"));
     if cfg!(windows) {
         let bat = std::env::temp_dir().join(format!("adam-connect-telegram-{}.bat", name));
-        let content = format!("@echo off\r\nchcp 65001 >nul\r\necho Ket noi Telegram lam kho phu: {}\r\necho Nhap so dien thoai dang +84..., ma Telegram gui ve, va mat khau 2 lop neu co.\r\necho.\r\n\"{}\" config create {} telegram api_id={} api_hash={}\r\necho.\r\necho Xong thi dong cua so nay, quay lai ung dung va bam Tai lai trang.\r\npause\r\n", name, rclone_disp, name, api_id, api_hash);
+        let content = format!("@echo off\r\nchcp 65001 >nul\r\necho Connecting Telegram as a spare store: {}\r\necho Enter your phone number in international format (for example +84...), the code Telegram sends you, and your two-step password if you have one.\r\necho.\r\n\"{}\" config create {} telegram\r\necho.\r\necho When done, close this window, return to Adam Drivika and reload the page.\r\npause\r\ndel \"%~f0\"\r\n", name, rclone_disp, name);
         fs::write(&bat, content).map_err(|e| e.to_string())?;
-        Command::new("cmd").args(["/c", "start", "", &bat.to_string_lossy()]).spawn().map_err(|e| e.to_string())?;
+        Command::new("cmd").args(["/c", "start", "", &bat.to_string_lossy()])
+            .env(format!("{}_API_ID", env_prefix), &api_id)
+            .env(format!("{}_API_HASH", env_prefix), &api_hash)
+            .spawn().map_err(|e| e.to_string())?;
         Ok(format!("{{\"ok\":true,\"message\":{}}}", js("Telegram connection window opened. Enter your phone number in international format, the code Telegram sends you, and your two-step password if you have one. Then come back and reload this page.")))
     } else {
-        let cmdline = format!("{} config create {} telegram api_id={} api_hash={}", quote_arg(&rclone_disp), name, api_id, api_hash);
+        let cmdline = format!("{} config create {} telegram", quote_arg(&rclone_disp), name);
         for term in ["xterm", "gnome-terminal", "konsole"] {
             let spawned = if term == "gnome-terminal" {
-                Command::new(term).args(["--", "bash", "-lc", &format!("{}; read -p 'Nhan Enter de dong' _", cmdline)]).spawn()
+                Command::new(term).args(["--", "bash", "-lc", &format!("{}; read -p 'Press Enter to close' _", cmdline)])
+                    .env(format!("{}_API_ID", env_prefix), &api_id)
+                    .env(format!("{}_API_HASH", env_prefix), &api_hash)
+                    .spawn()
             } else {
-                Command::new(term).args(["-e", "bash", "-lc", &format!("{}; read -p 'Nhan Enter de dong' _", cmdline)]).spawn()
+                Command::new(term).args(["-e", "bash", "-lc", &format!("{}; read -p 'Press Enter to close' _", cmdline)])
+                    .env(format!("{}_API_ID", env_prefix), &api_id)
+                    .env(format!("{}_API_HASH", env_prefix), &api_hash)
+                    .spawn()
             };
             if spawned.is_ok() {
                 return Ok(format!("{{\"ok\":true,\"message\":{}}}", js("Telegram connection window opened. Enter your phone number in international format, the code Telegram sends you, and your two-step password if you have one.")));
             }
         }
-        Ok(format!("{{\"ok\":true,\"message\":{}}}", js(&format!("Run this command in a terminal: {}", cmdline))))
+        Ok(format!("{{\"ok\":true,\"message\":{}}}", js(&format!(
+            "Run this in a terminal, setting {}_API_ID and {}_API_HASH in the environment first (never paste the hash into a shared script): {}",
+            env_prefix, env_prefix, cmdline))))
     }
 }
 fn open_local_path(body: &Json) -> Result<String, String> {
@@ -1066,10 +1390,10 @@ fn power_action(body: &Json) -> Result<String, String> {
     let action = body.get("action").map(|v| v.as_str()).unwrap_or("");
     let result = if cfg!(windows) {
         match action {
-            "shutdown" => Command::new("shutdown")
-                .args(["/s", "/t", "5", "/c", "Adam Drivika: da chuyen file xong"])
+            "shutdown" => command("shutdown")
+                .args(["/s", "/t", "5", "/c", "Adam Drivika: transfers finished"])
                 .spawn(),
-            "sleep" => Command::new("rundll32")
+            "sleep" => command("rundll32")
                 .arg("powrprof.dll,SetSuspendState")
                 .args(["0", "1", "0"])
                 .spawn(),
@@ -1077,8 +1401,8 @@ fn power_action(body: &Json) -> Result<String, String> {
         }
     } else {
         match action {
-            "shutdown" => Command::new("systemctl").arg("poweroff").spawn(),
-            "sleep" => Command::new("systemctl").arg("suspend").spawn(),
+            "shutdown" => command("systemctl").arg("poweroff").spawn(),
+            "sleep" => command("systemctl").arg("suspend").spawn(),
             _ => return Err("Invalid power action.".to_string()),
         }
     };
@@ -1093,7 +1417,7 @@ fn power_action(body: &Json) -> Result<String, String> {
 fn local_capacity_rows() -> Vec<String> {
     let mut rows = Vec::new();
     if cfg!(windows) {
-        let out = Command::new("powershell")
+        let out = command("powershell")
             .args(["-NoProfile", "-Command",
                 "Get-CimInstance Win32_LogicalDisk | ForEach-Object { \"$($_.DeviceID)|$($_.VolumeName)|$($_.Size)|$($_.FreeSpace)\" }"])
             .output();
@@ -1121,7 +1445,7 @@ fn local_capacity_rows() -> Vec<String> {
     } else {
         for d in local_drives() {
             let (mut total, mut free) = (-1.0f64, -1.0f64);
-            if let Ok(out) = Command::new("df").args(["-kP", &d]).output() {
+            if let Ok(out) = command("df").args(["-kP", &d]).output() {
                 let text = String::from_utf8_lossy(&out.stdout).to_string();
                 if let Some(line) = text.lines().nth(1) {
                     let cols: Vec<&str> = line.split_whitespace().collect();
@@ -1356,7 +1680,9 @@ fn save_accounts(shared: &Shared, accounts: &[AccountRec]) {
         "{{\"name\":{},\"masked_email\":{},\"email_hash\":{},\"role\":{},\"updated_at\":{}}}",
         js(&a.name), js(&a.masked_email), js(&a.email_hash), js(&a.role), js(&a.updated_at)
     )).collect();
-    let _ = fs::write(&shared.accounts_path, format!("{{\"accounts\":[{}]}}", rows.join(",")));
+    if let Err(e) = write_state_file(&shared.accounts_path, &format!("{{\"accounts\":[{}]}}", rows.join(","))) {
+        eprintln!("Adam Drivika: could not save accounts: {}", e);
+    }
 }
 fn remote_of_path(path: &str) -> String {
     let p = path.trim();
@@ -1376,6 +1702,7 @@ fn account_role(shared: &Shared, remote: &str, remotes: &[String]) -> String {
     "unknown".to_string()
 }
 fn declare_account_email(shared: &Shared, remote: &str, email: &str) -> Result<(), String> {
+    let _state_guard = lock(&shared.state_lock);
     if !valid_email(email) {
         return Err("That account email does not look valid. Example: you@gmail.com".to_string());
     }
@@ -1441,6 +1768,8 @@ fn accounts_json(shared: &Shared) -> String {
     format!("{{\"ok\":true,\"accounts\":[{}]}}", rows.join(","))
 }
 fn save_account_email(shared: &Shared, body: &Json) -> Result<String, String> {
+    // declare_account_email takes the state lock itself; only the
+    // clear-email branch below needs it here, handled inline.
     let remote = body.get("remote").map(|v| v.as_str()).unwrap_or("").trim().to_string();
     let email = body.get("email").map(|v| v.as_str()).unwrap_or("").trim().to_string();
     if remote.is_empty() || remote.len() > 40
@@ -1448,6 +1777,7 @@ fn save_account_email(shared: &Shared, body: &Json) -> Result<String, String> {
         return Err("Store names may only contain plain letters, digits, hyphens or underscores.".to_string());
     }
     if email.is_empty() {
+        let _state_guard = lock(&shared.state_lock);
         let mut accounts = load_accounts(shared);
         accounts.retain(|a| !a.name.eq_ignore_ascii_case(&remote));
         save_accounts(shared, &accounts);
@@ -1510,7 +1840,7 @@ fn save_discord_stores(shared: &Shared, stores: &[DiscordStore]) -> Result<(), S
         "{{\"name\":{},\"webhook\":{},\"created_at\":{}}}",
         js(&a.name), js(&a.webhook), js(&a.created_at)
     )).collect();
-    fs::write(&shared.discord_stores_path, format!("{{\"stores\":[{}]}}", rows.join(",")))
+    write_state_file(&shared.discord_stores_path, &format!("{{\"stores\":[{}]}}", rows.join(",")))
         .map_err(|e| format!("Could not save the Discord store list: {}", e))
 }
 fn discord_store_json(a: &DiscordStore) -> String {
@@ -1522,6 +1852,7 @@ fn discord_stores_json(shared: &Shared) -> String {
     format!("{{\"ok\":true,\"stores\":[{}]}}", rows.join(","))
 }
 fn connect_discord(shared: &Shared, body: &Json) -> Result<String, String> {
+    let _state_guard = lock(&shared.state_lock);
     let name = body.get("name").map(|v| v.as_str()).unwrap_or("").trim().to_string();
     let webhook = body.get("webhook").map(|v| v.as_str()).unwrap_or("").trim().trim_end_matches('/').to_string();
     if name.is_empty() || name.len() > 40
@@ -1644,7 +1975,7 @@ fn load_discord_manifest(shared: &Shared) -> Vec<DiscordFile> {
 }
 fn save_discord_manifest(shared: &Shared, files: &[DiscordFile]) -> Result<(), String> {
     let rows: Vec<String> = files.iter().map(discord_file_json).collect();
-    fs::write(&shared.discord_manifest_path, format!("{{\"files\":[{}]}}", rows.join(",")))
+    write_state_file(&shared.discord_manifest_path, &format!("{{\"files\":[{}]}}", rows.join(",")))
         .map_err(|e| format!("Could not save the Discord manifest: {}", e))
 }
 fn discord_files_json(shared: &Shared, store_filter: &str) -> String {
@@ -1678,8 +2009,18 @@ fn parse_discord_message(text: &str) -> Result<(String, String, String), String>
     ))
 }
 fn curl_bin() -> &'static str { if cfg!(windows) { "curl.exe" } else { "curl" } }
-fn run_curl(webhook: &str, args: &[String]) -> Result<String, String> {
-    let out = Command::new(curl_bin()).args(args).output()
+// curl reads its config (including the webhook URL) from stdin, so the
+// webhook never appears in the process command line.
+fn run_curl(webhook: &str, config: &str) -> Result<String, String> {
+    let mut child = command(curl_bin())
+        .args(["-sS", "--config", "-"])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Could not run {} (needed for Discord): {}", curl_bin(), e))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(config.as_bytes());
+    }
+    let out = child.wait_with_output()
         .map_err(|e| format!("Could not run {} (needed for Discord): {}", curl_bin(), e))?;
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     if !out.status.success() {
@@ -1690,27 +2031,36 @@ fn run_curl(webhook: &str, args: &[String]) -> Result<String, String> {
     }
     Ok(stdout)
 }
+fn curl_config_escape(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+        .replace(['\r', '\n'], "")
+}
 fn discord_post_file(webhook: &str, file_path: &Path, display_name: &str, content: &str)
     -> Result<(String, String, String), String> {
+    // curl -F treats ; and , as separators; sanitize the display name and
+    // use form-string for the JSON payload so its commas survive.
     let safe_name: String = display_name.chars()
-        .map(|c| if c == '"' || c == ';' || c == '\\' || (c as u32) < 0x20 { '_' } else { c })
+        .map(|c| if matches!(c, '"' | ';' | ',' | '\\') || (c as u32) < 0x20 { '_' } else { c })
         .collect();
     let payload = format!("{{\"content\":{}}}", js(content));
-    let form_file = format!("files[0]=@{};filename={}", file_path.to_string_lossy(), safe_name);
-    let url = format!("{}?wait=true", webhook);
-    let text = run_curl(webhook, &[
-        "-sS".to_string(), "-X".to_string(), "POST".to_string(),
-        "-F".to_string(), format!("payload_json={}", payload),
-        "-F".to_string(), form_file,
-        url,
-    ])?;
+    let config = format!(
+        "url = \"{}?wait=true\"\nrequest = \"POST\"\nform-string = \"payload_json={}\"\nform = \"files[0]=@\\\"{}\\\";filename=\\\"{}\\\"\"\n",
+        curl_config_escape(webhook),
+        curl_config_escape(&payload),
+        curl_config_escape(&file_path.to_string_lossy()),
+        curl_config_escape(&safe_name),
+    );
+    let text = run_curl(webhook, &config)?;
     parse_discord_message(&text).map_err(|e| scrub_discord_secret(&e, webhook))
 }
 fn discord_fresh_attachment_url(webhook: &str, message_id: &str) -> Result<String, String> {
     // CDN links are signed and expire; fetching the message again through the
     // webhook returns a fresh signed URL for the same attachment.
-    let url = format!("{}/messages/{}", webhook, message_id);
-    let text = run_curl(webhook, &["-sS".to_string(), url])?;
+    if message_id.is_empty() || !message_id.chars().all(|c| c.is_ascii_digit()) {
+        return Err("Invalid Discord message id in the manifest.".to_string());
+    }
+    let config = format!("url = \"{}/messages/{}\"\n", curl_config_escape(webhook), message_id);
+    let text = run_curl(webhook, &config)?;
     let (_, _, fresh) = parse_discord_message(&text).map_err(|e| scrub_discord_secret(&e, webhook))?;
     if fresh.is_empty() {
         return Err("Discord returned the message without a download link. The attachment may have been deleted from the channel.".to_string());
@@ -1718,11 +2068,23 @@ fn discord_fresh_attachment_url(webhook: &str, message_id: &str) -> Result<Strin
     Ok(fresh)
 }
 fn discord_download_url(webhook: &str, url: &str, dest: &Path) -> Result<(), String> {
-    run_curl(webhook, &[
-        "-sS".to_string(), "-fL".to_string(),
-        "-o".to_string(), dest.to_string_lossy().to_string(),
-        url.to_string(),
-    ])?;
+    // Only Discord CDN hosts may be fetched from a manifest response.
+    let host = url.strip_prefix("https://")
+        .and_then(|rest| rest.split('/').next())
+        .unwrap_or("")
+        .to_lowercase();
+    if !matches!(host.as_str(),
+        "cdn.discordapp.com" | "media.discordapp.net" | "cdn.discordcdn.net"
+        | "images-ext-1.discordapp.net" | "images-ext-2.discordapp.net")
+    {
+        return Err(format!("Refusing to download from an unexpected host: {}", host));
+    }
+    let config = format!(
+        "url = \"{}\"\nfail\nlocation\noutput = \"{}\"\n",
+        curl_config_escape(url),
+        curl_config_escape(&dest.to_string_lossy()),
+    );
+    run_curl(webhook, &config)?;
     Ok(())
 }
 
@@ -1874,7 +2236,14 @@ fn discord_download(shared: &Shared, body: &Json) -> Result<String, String> {
 }
 
 fn handle_api(shared: &Arc<Shared>, method: &str, path: &str, query: &str, body_text: &str) -> (u16, String) {
-    let body = if body_text.trim().is_empty() { Json::Null } else { parse_json(body_text) };
+    let body = if body_text.trim().is_empty() {
+        Json::Null
+    } else {
+        match parse_json_result(body_text) {
+            Ok(v) => v,
+            Err(e) => return (400, format!("{{\"ok\":false,\"error\":{}}}", js(&e))),
+        }
+    };
     let result: Result<String, String> = match (method, path) {
         ("GET", "/api/status") => Ok(status_json(shared)),
         ("GET", "/api/capacity") => capacity_json(shared),
@@ -1924,7 +2293,7 @@ fn handle_api(shared: &Arc<Shared>, method: &str, path: &str, query: &str, body_
             let jobs = body.get("jobs").map(|v| v.as_arr()).unwrap_or_default();
             if jobs.is_empty() {
                 Err("The queue is empty.".to_string())
-            } else if shared.queue.lock().unwrap().running {
+            } else if lock(&shared.queue).running {
                 Err("A queue is already running. Wait for it to finish or press Stop.".to_string())
             } else {
                 let shared2 = shared.clone();
@@ -1938,8 +2307,8 @@ fn handle_api(shared: &Arc<Shared>, method: &str, path: &str, query: &str, body_
         ("POST", "/api/backup/run") => run_backup_now(shared, &body),
         ("POST", "/api/backup/verify") => verify_backup(shared, &body),
         ("POST", "/api/jobs/stop") => {
-            shared.queue.lock().unwrap().stop_requested = true;
-            if let Some(child) = shared.child.lock().unwrap().as_mut() {
+            lock(&shared.queue).stop_requested = true;
+            if let Some(child) = lock(&shared.child).as_mut() {
                 let _ = child.kill();
             }
             Ok("{\"ok\":true,\"message\":\"Stop requested.\"}".to_string())
@@ -1952,146 +2321,230 @@ fn handle_api(shared: &Arc<Shared>, method: &str, path: &str, query: &str, body_
     }
 }
 
+fn host_allowed(host: &str, port: u16) -> bool {
+    let h = host.trim().to_lowercase();
+    h == format!("127.0.0.1:{}", port) || h == format!("localhost:{}", port)
+}
+fn origin_allowed(origin: &str, port: u16) -> bool {
+    let o = origin.trim().to_lowercase();
+    o == format!("http://127.0.0.1:{}", port) || o == format!("http://localhost:{}", port)
+}
+fn cookie_value(cookie_header: &str, name: &str) -> String {
+    for part in cookie_header.split(';') {
+        if let Some((k, v)) = part.trim().split_once('=') {
+            if k == name { return v.trim().to_string(); }
+        }
+    }
+    String::new()
+}
+// Read one header line with a hard size cap.
+fn read_line_limited(reader: &mut BufReader<TcpStream>, cap: usize) -> Option<String> {
+    let mut buf: Vec<u8> = Vec::new();
+    loop {
+        let mut byte = [0u8; 1];
+        match reader.read(&mut byte) {
+            Ok(0) => break,
+            Ok(_) => {
+                buf.push(byte[0]);
+                if buf.len() > cap { return None; }
+                if byte[0] == b'\n' { break; }
+            }
+            Err(_) => return None,
+        }
+    }
+    Some(String::from_utf8_lossy(&buf).to_string())
+}
+struct ConnGuard;
+impl Drop for ConnGuard {
+    fn drop(&mut self) { CONNECTIONS.fetch_sub(1, Ordering::SeqCst); }
+}
+static CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
+
 fn handle_conn(shared: Arc<Shared>, stream: TcpStream) {
+    if CONNECTIONS.fetch_add(1, Ordering::SeqCst) >= 64 {
+        CONNECTIONS.fetch_sub(1, Ordering::SeqCst);
+        return;
+    }
+    let _guard = ConnGuard;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(120)));
     let peer_loopback = stream.peer_addr().map(|a| a.ip().is_loopback()).unwrap_or(false);
+    let local_port = stream.local_addr().map(|a| a.port()).unwrap_or(DEFAULT_PORT);
     let mut reader = match stream.try_clone() {
         Ok(s) => BufReader::new(s),
         Err(_) => return,
     };
-    let mut request_line = String::new();
-    if reader.read_line(&mut request_line).is_err() {
-        return;
-    }
+    let request_line = match read_line_limited(&mut reader, 8192) {
+        Some(l) if !l.trim().is_empty() => l,
+        _ => return,
+    };
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or("").to_string();
     let raw_path = parts.next().unwrap_or("/").to_string();
     let path = raw_path.split('?').next().unwrap_or("/").to_string();
+    let query = raw_path.split('?').nth(1).unwrap_or("").to_string();
     let mut content_length: usize = 0;
-    let mut token_ok = false;
+    let mut host = String::new();
+    let mut origin = String::new();
+    let mut cookie = String::new();
     let mut agent_token_ok = false;
+    let mut header_count = 0usize;
     loop {
-        let mut line = String::new();
-        match reader.read_line(&mut line) {
-            Ok(0) => break,
-            Ok(_) => {}
-            Err(_) => return,
-        }
-        if line == "\r\n" || line == "\n" {
+        header_count += 1;
+        if header_count > 100 { return; }
+        let line = match read_line_limited(&mut reader, 8192) {
+            Some(l) => l,
+            None => return,
+        };
+        if line == "\r\n" || line == "\n" || line.is_empty() {
             break;
         }
         let lower = line.to_lowercase();
         if let Some(v) = lower.strip_prefix("content-length:") {
             content_length = v.trim().parse().unwrap_or(0);
-        }
-        if let Some(v) = lower.strip_prefix("x-adam-token:") {
-            token_ok = v.trim() == shared.token.to_lowercase();
-        }
-        if let Some(v) = lower.strip_prefix("x-agent-token:") {
-            agent_token_ok = v.trim() == shared.agent_token.to_lowercase();
-        }
-        if let Some(v) = lower.strip_prefix("authorization:") {
+        } else if let Some(v) = lower.strip_prefix("host:") {
+            host = v.trim().to_string();
+        } else if let Some(v) = lower.strip_prefix("origin:") {
+            origin = v.trim().to_string();
+        } else if let Some(v) = line.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("cookie")).map(|(_, v)| v) {
+            cookie = v.trim().to_string();
+        } else if let Some((_, v)) = line.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("x-agent-token")) {
+            agent_token_ok = constant_time_eq(v.trim(), &shared.agent_token);
+        } else if let Some(v) = lower.strip_prefix("authorization:") {
             if let Some(bearer) = v.trim().strip_prefix("bearer ") {
-                agent_token_ok = bearer.trim() == shared.agent_token.to_lowercase();
+                agent_token_ok = constant_time_eq(bearer.trim(), &shared.agent_token);
             }
         }
     }
-    let mut body = vec![0u8; content_length.min(2_000_000)];
-    if !body.is_empty() {
-        let _ = reader.read_exact(&mut body);
-    }
-    let body_text = String::from_utf8_lossy(&body).to_string();
-    if path == "/api/explore/preview" || path == "/api/explore/download" || path == "/api/explore/thumb" {
-        let query = raw_path.split('?').nth(1).unwrap_or("");
-        let mut q_path = String::new();
-        let mut q_token = String::new();
-        for pair in query.split('&') {
-            if let Some((k, v)) = pair.split_once('=') {
-                match k {
-                    "path" => q_path = url_decode(v),
-                    "token" => q_token = url_decode(v),
-                    _ => {}
-                }
-            }
-        }
-        if !(token_ok || q_token == shared.token) || q_path.trim().is_empty() {
-            let mut s = stream;
-            let payload = "{\"ok\":false,\"error\":\"Thieu ma phien hoac duong dan.\"}";
-            let _ = write!(s, "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", payload.len(), payload);
-            return;
-        }
-        if path.ends_with("thumb") { stream_thumb(&shared, &stream, q_path.trim()); } else { stream_preview(&shared, &stream, q_path.trim(), path.ends_with("download")); }
+    let respond = |stream: &TcpStream, status: u16, content_type: &str, payload: &str, extra: &str| {
+        let status_text = match status {
+            200 => "OK", 302 => "Found", 400 => "Bad Request",
+            403 => "Forbidden", 413 => "Payload Too Large", _ => "Not Found",
+        };
+        let mut s = stream;
+        let response = format!(
+            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'\r\n{}Connection: close\r\n\r\n{}",
+            status, status_text, content_type, payload.len(), extra, payload
+        );
+        let _ = s.write_all(response.as_bytes());
+        let _ = s.flush();
+    };
+    if content_length > 2_000_000 {
+        respond(&stream, 413, "application/json; charset=utf-8",
+            "{\"ok\":false,\"error\":\"Request body is too large.\"}", "");
         return;
     }
-    let (status, content_type, payload) = if !peer_loopback && !path.starts_with("/agent/") {
-        (403, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"The interface only opens from this computer. External agents use the Agent API at /agent/tool with an X-Agent-Token.\"}".to_string())
-    } else if path == "/" {
-        (200, "text/html; charset=utf-8", INDEX_HTML.replace("__TOKEN__", &shared.token).replace("__VERSION__", VERSION))
-    } else if path.starts_with("/agent/") {
+    let mut body = vec![0u8; content_length];
+    if !body.is_empty() && reader.read_exact(&mut body).is_err() {
+        return;
+    }
+    let body_text = String::from_utf8_lossy(&body).to_string();
+
+    let is_agent = path.starts_with("/agent/");
+    if !is_agent {
+        // The management interface is loopback-only, with a Host check that
+        // defeats DNS rebinding and an Origin check on state-changing POSTs.
+        if !peer_loopback {
+            respond(&stream, 403, "application/json; charset=utf-8",
+                "{\"ok\":false,\"error\":\"The interface only opens from this computer. External agents use the Agent API at /agent/tool with an X-Agent-Token.\"}", "");
+            return;
+        }
+        if !host_allowed(&host, local_port) {
+            respond(&stream, 403, "application/json; charset=utf-8",
+                "{\"ok\":false,\"error\":\"Blocked: unexpected Host header. Open Adam Drivika from the app or tray icon.\"}", "");
+            return;
+        }
+        if method == "POST" && !origin.is_empty() && !origin_allowed(&origin, local_port) {
+            respond(&stream, 403, "application/json; charset=utf-8",
+                "{\"ok\":false,\"error\":\"Blocked: cross-origin request.\"}", "");
+            return;
+        }
+    }
+    // Session cookie: set once via a one-time launch code in the URL the app
+    // itself opens, then HttpOnly + SameSite=Strict. The session token never
+    // appears in the HTML or in preview/download URLs.
+    let session_ok = constant_time_eq(&cookie_value(&cookie, "drivika_session"), &shared.token);
+    if path == "/" && method == "GET" {
+        let launch = query.split('&')
+            .filter_map(|pair| pair.split_once('='))
+            .find(|(k, _)| *k == "launch")
+            .map(|(_, v)| url_decode(v))
+            .unwrap_or_default();
+        if !launch.is_empty() {
+            let mut code = lock(&shared.launch_code);
+            if !code.is_empty() && constant_time_eq(&launch, &code) {
+                *code = make_token(); // one-time: rotate after use
+                drop(code);
+                let extra = format!(
+                    "Location: /\r\nSet-Cookie: drivika_session={}; HttpOnly; SameSite=Strict; Path=/\r\n",
+                    shared.token
+                );
+                respond(&stream, 302, "text/plain; charset=utf-8", "", &extra);
+                return;
+            }
+        }
+        if session_ok {
+            let html = INDEX_HTML.replace("__VERSION__", VERSION);
+            respond(&stream, 200, "text/html; charset=utf-8", &html, "");
+        } else {
+            respond(&stream, 403, "text/html; charset=utf-8",
+                "<!doctype html><title>Adam Drivika</title><p>Open Adam Drivika from the app or its tray icon so it can sign this browser in.</p>", "");
+        }
+        return;
+    }
+    if path == "/api/explore/preview" || path == "/api/explore/download" || path == "/api/explore/thumb" {
+        let q_path = query.split('&')
+            .filter_map(|pair| pair.split_once('='))
+            .find(|(k, _)| *k == "path")
+            .map(|(_, v)| url_decode(v))
+            .unwrap_or_default();
+        if !session_ok || q_path.trim().is_empty() {
+            respond(&stream, 403, "application/json; charset=utf-8",
+                "{\"ok\":false,\"error\":\"Missing session or path. Reopen the page from the app.\"}", "");
+            return;
+        }
+        if path.ends_with("thumb") {
+            stream_thumb(&shared, &stream, q_path.trim());
+        } else {
+            stream_preview(&shared, &stream, q_path.trim(), path.ends_with("download"));
+        }
+        return;
+    }
+    let (status, payload) = if is_agent {
         if !agent_token_ok {
-            (403, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"Missing or wrong X-Agent-Token. The token is in agent-token.txt next to the app.\"}".to_string())
+            (403, "{\"ok\":false,\"error\":\"Missing or wrong X-Agent-Token. The token is in agent-token.txt in the app data folder.\"}".to_string())
         } else if method == "GET" && path == "/agent/status" {
             match agent_tool(&shared, "ats_status", &Json::Obj(Vec::new())) {
-                Ok(text) => (200, "application/json; charset=utf-8", text),
-                Err(e) => (400, "application/json; charset=utf-8", format!("{{\"ok\":false,\"error\":{}}}", js(&e))),
+                Ok(text) => (200, text),
+                Err(e) => (400, format!("{{\"ok\":false,\"error\":{}}}", js(&e))),
             }
         } else if method == "GET" && path == "/agent/tools" {
-            (200, "application/json; charset=utf-8", format!("{{\"ok\":true,\"tools\":{}}}", agent_tools_list_json()))
+            (200, format!("{{\"ok\":true,\"tools\":{}}}", agent_tools_list_json()))
         } else if method == "POST" && path == "/agent/tool" {
-            let body = parse_json(&body_text);
-            let tool = body.get("tool").map(|v| v.as_str()).unwrap_or("").to_string();
-            let arguments = body.get("arguments").cloned().unwrap_or(Json::Obj(Vec::new()));
-            match agent_tool(&shared, &tool, &arguments) {
-                Ok(text) => (200, "application/json; charset=utf-8", text),
-                Err(e) => (400, "application/json; charset=utf-8", format!("{{\"ok\":false,\"error\":{}}}", js(&e))),
+            match parse_json_result(&body_text) {
+                Ok(body) => {
+                    let tool = body.get("tool").map(|v| v.as_str()).unwrap_or("").to_string();
+                    let arguments = body.get("arguments").cloned().unwrap_or(Json::Obj(Vec::new()));
+                    match agent_tool(&shared, &tool, &arguments) {
+                        Ok(text) => (200, text),
+                        Err(e) => (400, format!("{{\"ok\":false,\"error\":{}}}", js(&e))),
+                    }
+                }
+                Err(e) => (400, format!("{{\"ok\":false,\"error\":{}}}", js(&e))),
             }
         } else {
-            (404, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"Agent API: GET /agent/status, GET /agent/tools, POST /agent/tool\"}".to_string())
+            (404, "{\"ok\":false,\"error\":\"Agent API: GET /agent/status, GET /agent/tools, POST /agent/tool\"}".to_string())
         }
     } else if path.starts_with("/api/") {
-        if !token_ok {
-            (403, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"Missing session token. Reopen the page from the app window.\"}".to_string())
+        if !session_ok {
+            (403, "{\"ok\":false,\"error\":\"Missing session. Reopen the page from the app or tray icon.\"}".to_string())
         } else {
-            let query = raw_path.split('?').nth(1).unwrap_or("");
-            let (s, text) = handle_api(&shared, &method, &path, query, &body_text);
-            (s, "application/json; charset=utf-8", text)
+            handle_api(&shared, &method, &path, &query, &body_text)
         }
     } else {
-        (404, "text/plain; charset=utf-8", "Not found".to_string())
+        (404, "{\"ok\":false,\"error\":\"Not found\"}".to_string())
     };
-    let status_text = match status {
-        200 => "OK",
-        400 => "Bad Request",
-        403 => "Forbidden",
-        _ => "Not Found",
-    };
-    let mut stream = stream;
-    let response = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
-        status,
-        status_text,
-        content_type,
-        payload.len(),
-        payload
-    );
-    let _ = stream.write_all(response.as_bytes());
-    let _ = stream.flush();
-}
-
-fn make_token() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let mut x = nanos ^ ((std::process::id() as u128) << 64) ^ 0x9e3779b97f4a7c15u128;
-    // xorshift don gian, du cho ma phien local.
-    let mut out = String::new();
-    for _ in 0..4 {
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        out.push_str(&format!("{:016x}", x as u64));
-    }
-    out
+    respond(&stream, status, "application/json; charset=utf-8", &payload, "");
 }
 
 // ---------- Windows tray + console handling ----------
@@ -2122,7 +2575,7 @@ $guide = $menu.Items.Add('Open setup guide')
 $menu.Items.Add('-') | Out-Null
 $quit = $menu.Items.Add('Quit')
 $open.Add_Click({{ Start-Process '{url}' }})
-$guide.Add_Click({{ Start-Process '{url}?guide=auto' }})
+$guide.Add_Click({{ Start-Process '{url}&guide=auto' }})
 $quit.Add_Click({{ $notify.Visible = $false; Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue; [System.Windows.Forms.Application]::Exit() }})
 $notify.ContextMenuStrip = $menu
 $notify.Add_DoubleClick({{ Start-Process '{url}' }})
@@ -2130,13 +2583,17 @@ $notify.Add_DoubleClick({{ Start-Process '{url}' }})
 "#, url = url, pid = pid, icon = icon.display().to_string().replace('\'', "''"))
 }
 
-fn start_tray(url: &str, exe_dir: &Path) {
+fn start_tray(url: &str, exe_dir: &Path, data_dir: &Path) {
     if !cfg!(windows) { return; }
     let icon = [exe_dir.join("logo.ico"), exe_dir.join("assets").join("logo.ico")]
         .into_iter().find(|p| p.exists()).unwrap_or_else(|| exe_dir.join("logo.ico"));
     let script = tray_script(url, std::process::id(), &icon);
-    let _ = Command::new("powershell")
-        .args(["-NoProfile", "-STA", "-WindowStyle", "Hidden", "-Command", &script])
+    // The script carries the one-time launch link, so it lives in an
+    // owner-only file in the data folder, not on a command line.
+    let script_path = data_dir.join("tray.ps1");
+    if write_state_file(&script_path, &script).is_err() { return; }
+    let _ = command("powershell")
+        .args(["-NoProfile", "-STA", "-WindowStyle", "Hidden", "-File", &script_path.to_string_lossy()])
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
         .spawn();
 }
@@ -2153,7 +2610,8 @@ fn main() {
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_else(|| PathBuf::from("."));
-    let (policy_path, agent_token_path, agent_token) = ensure_agent_files(&exe_dir);
+    let data_dir = data_dir(&exe_dir);
+    let (policy_path, agent_token_path, agent_token) = ensure_agent_files(&exe_dir, &data_dir);
     let shared = Arc::new(Shared {
         queue: Mutex::new(QueueState {
             running: false,
@@ -2163,18 +2621,21 @@ fn main() {
         child: Mutex::new(None),
         token: make_token(),
         rclone: rclone_path(),
-        log_dir: exe_dir.join("logs"),
+        log_dir: data_dir.join("logs"),
         policy_path,
         agent_token_path,
         agent_token,
         mount_child: Mutex::new(None),
         mount_info: Mutex::new(String::new()),
         vault_child: Mutex::new(None),
-        vault_path: exe_dir.join("vault.json"),
-        accounts_path: exe_dir.join("accounts.json"),
-        discord_stores_path: std::env::var("ADAM_DISCORD_STORES").map(PathBuf::from).unwrap_or_else(|_| exe_dir.join("discord-stores.json")),
-        discord_manifest_path: std::env::var("ADAM_DISCORD_MANIFEST").map(PathBuf::from).unwrap_or_else(|_| exe_dir.join("discord-manifest.json")),
-        backup_path: exe_dir.join("backup-profiles.json"),
+        vault_path: migrate_state_file(&exe_dir, &data_dir, "vault.json"),
+        accounts_path: migrate_state_file(&exe_dir, &data_dir, "accounts.json"),
+        discord_stores_path: std::env::var("ADAM_DISCORD_STORES").map(PathBuf::from).unwrap_or_else(|_| migrate_state_file(&exe_dir, &data_dir, "discord-stores.json")),
+        discord_manifest_path: std::env::var("ADAM_DISCORD_MANIFEST").map(PathBuf::from).unwrap_or_else(|_| migrate_state_file(&exe_dir, &data_dir, "discord-manifest.json")),
+        backup_path: migrate_state_file(&exe_dir, &data_dir, "backup-profiles.json"),
+        data_dir: data_dir.clone(),
+        state_lock: Mutex::new(()),
+        launch_code: Mutex::new(make_token()),
     });
     if args.iter().any(|a| a == "mcp") {
         run_mcp(shared);
@@ -2219,15 +2680,16 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let url = format!("http://127.0.0.1:{}/", port);
+    let launch = lock(&shared.launch_code).clone();
+    let url = format!("http://127.0.0.1:{}/?launch={}", port, launch);
     if debug_console {
         println!("Adam Drivika {}", VERSION);
-        println!("Interface: {}", url);
+        println!("Interface: {} (one-time sign-in link, debug console only)", url);
         if bind_addr != "127.0.0.1" {
             println!("WARNING: listening on {} for external agents over your private VPN only; never expose this port to the Internet.", bind_addr);
         }
     }
-    start_tray(&url, &exe_dir);
+    start_tray(&url, &exe_dir, &data_dir);
     if !no_browser {
         if cfg!(windows) {
             let _ = Command::new("cmd").args(["/c", "start", "", &url]).spawn();
@@ -2241,19 +2703,17 @@ fn main() {
         let shared_sched = shared.clone();
         std::thread::spawn(move || backup_scheduler(shared_sched));
     }
-    for stream in listener.incoming() {
-        if let Ok(s) = stream {
-            let shared2 = shared.clone();
-            std::thread::spawn(move || handle_conn(shared2, s));
-        }
+    for s in listener.incoming().flatten() {
+        let shared2 = shared.clone();
+        std::thread::spawn(move || handle_conn(shared2, s));
     }
 }
 
 
 
 fn explore_copy_move(shared: &Shared, body: &Json, is_move: bool) -> Result<String, String> {
-    // Sao chep / cat dan nhu Explorer: nguon la file hoac thu muc,
-    // dich la thu muc dang mo. Trung ten thi bao de giao dien hoi ghi de.
+    // Copy / cut-paste like Explorer: source is a file or folder,
+    // destination is the open folder. Name clashes ask before overwrite.
     let source = body.get("source").map(|v| v.as_str()).unwrap_or("").trim().to_string();
     let dest_dir = body.get("dest_dir").map(|v| v.as_str()).unwrap_or("").trim().to_string();
     let is_dir = body.get("is_dir").map(|v| v.as_bool()).unwrap_or(false);
@@ -2277,28 +2737,26 @@ fn explore_copy_move(shared: &Shared, body: &Json, is_move: bool) -> Result<Stri
     if is_dir && target.to_lowercase().starts_with(&format!("{}{}", source.trim_end_matches(['/', '\\']).to_lowercase(), sep)) {
         return Err("A folder cannot be pasted into itself.".to_string());
     }
-    // Kiem tra trung ten bang lsjson cua dich.
+    // Check for a name clash with lsjson on the destination.
     let exists = run_capture(&shared.rclone, &["lsjson", &target]).map(|t| t.trim() != "null" && !t.trim().is_empty()).unwrap_or(false);
     if exists && !overwrite {
         return Err(format!("EXISTS:{}", name));
     }
-    let cmd = if is_move {
-        if is_dir { "moveto" } else { "moveto" }
-    } else if is_dir { "copy" } else { "copyto" };
+    let cmd = if is_move { "moveto" } else if is_dir { "copy" } else { "copyto" };
     let mut args: Vec<&str> = vec![cmd, &source, &target];
     if is_dir && !is_move {
-        // copy thu muc: rclone copy nguon dich (dich la thu muc con da ghep ten)
+        // folder copy: destination already includes the folder name
     }
     args.push("--checksum");
     run_capture(&shared.rclone, &args)?;
     Ok(format!("{{\"ok\":true,\"message\":{}}}", js(&format!("{} “{}” into {} successfully.", if is_move { "Moved" } else { "Copied" }, name, dest_dir))))
 }
 
-// ---------- Backup tu dong 2 Drive + kiem khoi phuc (v0.5) ----------
-// Ho so luu o backup-profiles.json canh exe. Ung dung phai dang chay thi
-// lich moi chay; moi ho so chay 1 lan/ngay vao gio da dat (gio Viet Nam),
-// snapshot Drive chinh (nen ket noi chi-doc) sang Drive backup khac tai khoan.
-// Kiem khoi phuc: doi chieu nguon voi ban current + tai thu 1 file mau ve may.
+// ---------- Scheduled backup + restore test ----------
+// Profiles live in backup-profiles.json in the data folder. The app must
+// be running for the schedule; each profile runs once per period at the
+// set local time, main store (read-only is best) to a backup store on
+// another account. Restore test: one-way compare + download one sample.
 fn backup_profiles(shared: &Shared) -> Vec<Json> {
     let text = fs::read_to_string(&shared.backup_path).unwrap_or_default();
     if text.trim().is_empty() { return Vec::new(); }
@@ -2306,7 +2764,7 @@ fn backup_profiles(shared: &Shared) -> Vec<Json> {
 }
 fn backup_save_all(shared: &Shared, profiles: &[Json]) -> Result<(), String> {
     let text = json_compact(&Json::Arr(profiles.to_vec()));
-    fs::write(&shared.backup_path, text).map_err(|e| format!("Could not write backup profiles: {}", e))
+    write_state_file(&shared.backup_path, &text).map_err(|e| format!("Could not write backup profiles: {}", e))
 }
 fn backup_profiles_json(shared: &Shared) -> String {
     format!("{{\"ok\":true,\"profiles\":{}}}", json_compact(&Json::Arr(backup_profiles(shared))))
@@ -2315,6 +2773,7 @@ fn profile_field(p: &Json, key: &str) -> String {
     p.get(key).map(|v| v.as_str().to_string()).unwrap_or_default()
 }
 fn save_backup_profile(shared: &Shared, body: &Json) -> Result<String, String> {
+    let _state_guard = lock(&shared.state_lock);
     let name = profile_field(body, "name").trim().to_string();
     let source = profile_field(body, "source").trim().to_string();
     let dest = profile_field(body, "dest").trim().to_string();
@@ -2323,6 +2782,10 @@ fn save_backup_profile(shared: &Shared, body: &Json) -> Result<String, String> {
     }
     if dest_is_root(&dest) {
         return Err("Blocked: the backup folder cannot be a Drive root. Example: backup-store:MyBackup.".to_string());
+    }
+    let dest2_check = profile_field(body, "dest2");
+    if !dest2_check.trim().is_empty() && dest_is_root(&dest2_check) {
+        return Err("Blocked: the second backup location cannot be a Drive root. Example: second-store:MyBackup.".to_string());
     }
     let hour = body.get("hour").map(|v| v.as_f64() as i64).unwrap_or(2).clamp(0, 23);
     let minute = body.get("minute").map(|v| v.as_f64() as i64).unwrap_or(7).clamp(0, 59);
@@ -2342,7 +2805,11 @@ fn save_backup_profile(shared: &Shared, body: &Json) -> Result<String, String> {
         ("day_of_month".into(), Json::Num(body.get("day_of_month").map(|v| v.as_f64()).unwrap_or(1.0).clamp(1.0, 28.0))),
         ("mode".into(), Json::Str({ let f = profile_field(body, "mode"); if ["snapshot","clone","copy"].contains(&f.as_str()) { f } else { "snapshot".to_string() } })),
         ("via_remote".into(), Json::Str(profile_field(body, "via_remote").trim().to_string())),
+        ("exclude_secrets".into(), Json::Bool(body.get("exclude_secrets").map(|v| v.as_bool()).unwrap_or(false))),
+        ("keep_versions".into(), Json::Num(body.get("keep_versions").map(|v| v.as_f64()).unwrap_or(0.0).clamp(0.0, 365.0))),
         ("last_run".into(), Json::Str(keep("last_run"))),
+        ("last_success".into(), Json::Str(keep("last_success"))),
+        ("last_skipped".into(), Json::Str(keep("last_skipped"))),
         ("last_result".into(), Json::Str(keep("last_result"))),
         ("last_verify".into(), Json::Str(keep("last_verify"))),
         ("verify_result".into(), Json::Str(keep("verify_result"))),
@@ -2353,6 +2820,7 @@ fn save_backup_profile(shared: &Shared, body: &Json) -> Result<String, String> {
     Ok(format!("{{\"ok\":true,\"message\":{}}}", js(&format!("Backup profile “{}” saved; it runs at {:02}:{:02} your computer time ({}) on the chosen schedule while the app is open.", name, hour, minute, { let tz = local_tz(); format!("{} {}", tz.name, format_utc_offset(tz.offset_secs)) }))))
 }
 fn delete_backup_profile(shared: &Shared, body: &Json) -> Result<String, String> {
+    let _state_guard = lock(&shared.state_lock);
     let name = profile_field(body, "name");
     let mut profiles = backup_profiles(shared);
     profiles.retain(|p| profile_field(p, "name") != name);
@@ -2365,6 +2833,7 @@ fn find_profile(shared: &Shared, body: &Json) -> Result<Json, String> {
         .ok_or_else(|| "Backup profile not found.".to_string())
 }
 fn update_profile_fields(shared: &Shared, name: &str, fields: &[(&str, &str)]) {
+    let _state_guard = lock(&shared.state_lock);
     let mut profiles = backup_profiles(shared);
     for p in profiles.iter_mut() {
         if profile_field(p, "name") == name {
@@ -2378,8 +2847,49 @@ fn update_profile_fields(shared: &Shared, name: &str, fields: &[(&str, &str)]) {
     }
     let _ = backup_save_all(shared, &profiles);
 }
+const SECRET_PATTERNS: [&str; 6] = ["*.key", "*.pem", ".env", "*credential*", "*token*", "*secret*"];
+fn secret_pattern_match(path: &str) -> bool {
+    let lower = path.to_lowercase();
+    let base = lower.rsplit('/').next().unwrap_or("");
+    base.ends_with(".key") || base.ends_with(".pem") || base == ".env"
+        || lower.contains("credential") || lower.contains("token") || lower.contains("secret")
+}
+// Names of source files the exclude option would skip, so a backup never
+// silently drops files: the count and names land in the profile result.
+fn skipped_secret_files(shared: &Shared, profile: &Json) -> Vec<String> {
+    if !profile.get("exclude_secrets").map(|v| v.as_bool()).unwrap_or(false) {
+        return Vec::new();
+    }
+    let source = profile_field(profile, "source");
+    if source.contains("drive.google.com") {
+        return Vec::new();
+    }
+    match run_capture(&shared.rclone, &["lsf", "-R", "--files-only", &source]) {
+        Ok(text) => text.lines().map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty() && secret_pattern_match(l)).collect(),
+        Err(_) => Vec::new(),
+    }
+}
+fn prune_versions(shared: &Shared, dest: &str, keep: i64) {
+    if keep <= 0 { return; }
+    let versions = join_path(dest, "versions");
+    let listing = match run_capture(&shared.rclone, &["lsf", "--dirs-only", &versions]) {
+        Ok(t) => t,
+        Err(_) => return,
+    };
+    let mut names: Vec<String> = listing.lines()
+        .map(|l| l.trim().trim_end_matches('/').to_string())
+        .filter(|n| n.len() == 15 && n.as_bytes().get(8) == Some(&b'-')
+            && n.chars().filter(|c| *c != '-').all(|c| c.is_ascii_digit()))
+        .collect();
+    names.sort();
+    names.reverse();
+    for old in names.iter().skip(keep as usize) {
+        let _ = run_capture(&shared.rclone, &["purge", &join_path(&versions, old)]);
+    }
+}
 fn start_backup_job(shared: &Arc<Shared>, profile: &Json) -> Result<String, String> {
-    if shared.queue.lock().unwrap().running {
+    if lock(&shared.queue).running {
         return Err("A transfer queue is running; the backup will wait for the next slot.".to_string());
     }
     let mode = { let f = profile_field(profile, "mode"); if f.is_empty() { "snapshot".to_string() } else { f } };
@@ -2388,12 +2898,13 @@ fn start_backup_job(shared: &Arc<Shared>, profile: &Json) -> Result<String, Stri
         ("dest".into(), Json::Str(profile_field(profile, "dest"))),
         ("mode".into(), Json::Str(if mode == "clone" { "sync".to_string() } else { mode.clone() })),
         ("checksum".into(), Json::Bool(true)),
-        ("exclude_secrets".into(), Json::Bool(true)),
+        ("exclude_secrets".into(), Json::Bool(profile.get("exclude_secrets").map(|v| v.as_bool()).unwrap_or(false))),
+        ("_backup_profile".into(), Json::Bool(true)),
         ("transfers".into(), Json::Num(4.0)),
         ("via_remote".into(), Json::Str(profile_field(profile, "via_remote"))),
     ]);
     build_job_args(&job)?;
-    // Nhan ban kieu RAID: ghi cung du lieu ra noi thu hai, chay noi tiep trong cung hang doi.
+    // RAID-style replication: same data to a second location, same queue.
     let dest2 = profile_field(profile, "dest2");
     let mut jobs = vec![job];
     if !dest2.trim().is_empty() {
@@ -2402,7 +2913,8 @@ fn start_backup_job(shared: &Arc<Shared>, profile: &Json) -> Result<String, Stri
             ("dest".into(), Json::Str(dest2)),
             ("mode".into(), Json::Str(if mode == "clone" { "sync".to_string() } else { mode.clone() })),
             ("checksum".into(), Json::Bool(true)),
-            ("exclude_secrets".into(), Json::Bool(true)),
+            ("exclude_secrets".into(), Json::Bool(profile.get("exclude_secrets").map(|v| v.as_bool()).unwrap_or(false))),
+        ("_backup_profile".into(), Json::Bool(true)),
             ("transfers".into(), Json::Num(4.0)),
             ("via_remote".into(), Json::Str(profile_field(profile, "via_remote"))),
         ]);
@@ -2411,20 +2923,46 @@ fn start_backup_job(shared: &Arc<Shared>, profile: &Json) -> Result<String, Stri
     }
     let name = profile_field(profile, "name");
     let stamp = now_stamp_local();
+    let skipped = skipped_secret_files(shared, profile);
+    let profile_clone = profile.clone();
     update_profile_fields(shared, &name, &[("last_run", &stamp), ("last_result", "running")]);
     let shared2 = shared.clone();
     std::thread::spawn(move || {
         run_queue(shared2.clone(), jobs);
-        let result = {
-            let q = shared2.queue.lock().unwrap();
+        let (result, all_done) = {
+            let q = lock(&shared2.queue);
             let done = q.jobs.iter().filter(|j| j.status == "done").count();
             if done == q.jobs.len() && !q.jobs.is_empty() {
-                if q.jobs.len() > 1 { "succeeded in both locations".to_string() } else { "succeeded".to_string() }
+                (if q.jobs.len() > 1 { "succeeded in both locations".to_string() } else { "succeeded".to_string() }, true)
             } else {
-                format!("finished {}/{} locations; check the log", done, q.jobs.len())
+                (format!("finished {}/{} locations; check the log", done, q.jobs.len()), false)
             }
         };
-        update_profile_fields(&shared2, &name, &[("last_result", &result)]);
+        let skipped_note = if skipped.is_empty() {
+            String::new()
+        } else {
+            format!(" Skipped {} sensitive file(s) by your exclude option: {}", skipped.len(),
+                skipped.iter().take(20).cloned().collect::<Vec<_>>().join(", "))
+        };
+        let full_result = format!("{}{}", result, skipped_note);
+        if all_done {
+            let keep = profile_clone.get("keep_versions").map(|v| v.as_f64() as i64).unwrap_or(0);
+            if profile_field(&profile_clone, "mode") != "clone" && profile_field(&profile_clone, "mode") != "copy" {
+                prune_versions(&shared2, &profile_field(&profile_clone, "dest"), keep);
+                let d2 = profile_field(&profile_clone, "dest2");
+                if !d2.trim().is_empty() { prune_versions(&shared2, &d2, keep); }
+            }
+            update_profile_fields(&shared2, &name, &[
+                ("last_result", &full_result),
+                ("last_success", &now_stamp_local()),
+                ("last_skipped", &skipped.join(", ")),
+            ]);
+        } else {
+            update_profile_fields(&shared2, &name, &[
+                ("last_result", &full_result),
+                ("last_skipped", &skipped.join(", ")),
+            ]);
+        }
     });
     Ok(format!("Backup “{}” started at {}.", profile_field(profile, "name"), stamp))
 }
@@ -2444,19 +2982,26 @@ fn verify_backup(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
     } else {
         format!("{}/current", dest.trim_end_matches(['/', '\\']))
     };
-    // 1) Doi chieu nguon voi ban current (chi mot chieu, kiem hash neu co).
+    // 1) One-way compare of source against the current backup.
     let check = if source.contains("drive.google.com") {
         Err("source is a Drive link, so direct comparison was skipped".to_string())
     } else {
-        run_capture(&shared.rclone, &["check", &source, &current, "--one-way",
-        "--exclude", "*.key", "--exclude", "*.pem", "--exclude", ".env",
-        "--exclude", "*credential*", "--exclude", "*token*", "--exclude", "*secret*"])
+        {
+            let mut args: Vec<&str> = vec!["check", &source, &current, "--one-way"];
+            if profile.get("exclude_secrets").map(|v| v.as_bool()).unwrap_or(false) {
+                for pat in SECRET_PATTERNS {
+                    args.push("--exclude");
+                    args.push(pat);
+                }
+            }
+            run_capture(&shared.rclone, &args)
+        }
     };
     let check_msg = match &check {
         Ok(_) => "source compared with backup: match".to_string(),
         Err(e) => format!("comparison found differences: {}", e.lines().last().unwrap_or("").trim()),
     };
-    // 2) Tai thu 1 file mau tu ban backup ve may, chung minh khoi phuc duoc.
+    // 2) Test-restore one sample file from the backup.
     let listing = run_capture(&shared.rclone, &["lsf", "-R", "--files-only", &current]).unwrap_or_default();
     let sample = listing.lines().next().unwrap_or("").trim().to_string();
     let restore_msg = if sample.is_empty() {
@@ -2473,7 +3018,14 @@ fn verify_backup(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
             Err(e) => format!("test restore failed: {}", e.lines().last().unwrap_or("").trim()),
         }
     };
-    let result = format!("{}; {}", check_msg, restore_msg);
+    let skipped = skipped_secret_files(shared, &profile);
+    let skipped_note = if skipped.is_empty() {
+        String::new()
+    } else {
+        format!("; note: {} sensitive file(s) are excluded by your option and not in the backup: {}",
+            skipped.len(), skipped.iter().take(20).cloned().collect::<Vec<_>>().join(", "))
+    };
+    let result = format!("{}; {}{}", check_msg, restore_msg, skipped_note);
     update_profile_fields(shared, &name, &[("last_verify", &now_stamp_local()), ("verify_result", &result)]);
     Ok(format!("{{\"ok\":true,\"message\":{}}}", js(&result)))
 }
@@ -2483,29 +3035,73 @@ fn local_schedule_now() -> (String, i64, i64, i64, i64) {
     let (_, date, hour, minute, weekday, day) = local_parts(now_epoch_secs(), local_tz().offset_secs);
     (date, hour, minute, weekday, day)
 }
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = if m > 2 { m - 3 } else { m + 9 };
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+fn stamp_to_days(stamp: &str) -> Option<i64> {
+    // YYYYMMDD or YYYYMMDD-HHMMSS
+    if stamp.len() < 8 { return None; }
+    let y: i64 = stamp.get(0..4)?.parse().ok()?;
+    let m: i64 = stamp.get(4..6)?.parse().ok()?;
+    let d: i64 = stamp.get(6..8)?.parse().ok()?;
+    Some(days_from_civil(y, m, d))
+}
 fn backup_scheduler(shared: Arc<Shared>) {
     loop {
         std::thread::sleep(Duration::from_secs(30));
         let (today, hour, minute, weekday, day) = local_schedule_now();
+        let today_days = stamp_to_days(&today).unwrap_or(0);
         for profile in backup_profiles(&shared) {
             if !profile.get("enabled").map(|v| v.as_bool()).unwrap_or(false) { continue; }
             let ph = profile.get("hour").map(|v| v.as_f64() as i64).unwrap_or(2);
             let pm = profile.get("minute").map(|v| v.as_f64() as i64).unwrap_or(7);
-            let last = profile_field(&profile, "last_run");
+            if (hour * 60 + minute) < (ph * 60 + pm) { continue; }
             let freq = profile_field(&profile, "freq");
-            let due_day = match freq.as_str() {
-                "weekly" => weekday == profile.get("weekday").map(|v| v.as_f64() as i64).unwrap_or(1),
-                "monthly" => day == profile.get("day_of_month").map(|v| v.as_f64() as i64).unwrap_or(1),
-                _ => true,
+            // Most recent scheduled day on or before today (catch-up: a
+            // weekly/monthly slot missed while the machine was off still
+            // runs on the next start, instead of losing the whole period).
+            let scheduled_days = match freq.as_str() {
+                "weekly" => {
+                    let want = profile.get("weekday").map(|v| v.as_f64() as i64).unwrap_or(1);
+                    today_days - (weekday - want).rem_euclid(7)
+                }
+                "monthly" => {
+                    let want = profile.get("day_of_month").map(|v| v.as_f64() as i64).unwrap_or(1);
+                    if day >= want {
+                        today_days - (day - want)
+                    } else {
+                        // Scheduled day was last month.
+                        let (y, m) = (today[0..4].parse::<i64>().unwrap_or(2026),
+                                      today[4..6].parse::<i64>().unwrap_or(1));
+                        let (py, pmth) = if m == 1 { (y - 1, 12) } else { (y, m - 1) };
+                        days_from_civil(py, pmth, want)
+                    }
+                }
+                _ => today_days,
             };
-            if due_day && (hour * 60 + minute) >= (ph * 60 + pm) && !last.starts_with(&today) {
-                let _ = start_backup_job(&shared, &profile);
+            let last_success = stamp_to_days(&profile_field(&profile, "last_success"));
+            if last_success.map(|d| d >= scheduled_days).unwrap_or(false) { continue; }
+            // Failed attempts retry after an hour, not every 30 seconds.
+            let last_run = profile_field(&profile, "last_run");
+            let last_result = profile_field(&profile, "last_result");
+            if last_result == "running" { continue; }
+            if stamp_to_days(&last_run) == Some(today_days) && last_result.starts_with("finished") {
+                let last_h: i64 = last_run.get(9..11).and_then(|v| v.parse().ok()).unwrap_or(0);
+                let last_m: i64 = last_run.get(11..13).and_then(|v| v.parse().ok()).unwrap_or(0);
+                if (hour * 60 + minute) - (last_h * 60 + last_m) < 60 { continue; }
             }
+            let _ = start_backup_job(&shared, &profile);
         }
     }
 }
 
-// ---------- Explorer + o ao (v0.3) ----------
+// ---------- Explorer + virtual drive ----------
 fn mime_for(path: &str) -> &'static str {
     let lower = path.to_lowercase();
     let ext = lower.rsplit('.').next().unwrap_or("");
@@ -2581,7 +3177,7 @@ fn local_drives() -> Vec<String> {
 }
 fn explore_sources_json(shared: &Shared) -> String {
     let remotes = list_remotes(&shared.rclone);
-    let mount = shared.mount_info.lock().unwrap().clone();
+    let mount = lock(&shared.mount_info).clone();
     format!(
         "{{\"ok\":true,\"drives\":[{}],\"remotes\":[{}],\"virtual_ready\":{},\"mount\":{}}}",
         local_drives().iter().map(|d| js(d)).collect::<Vec<_>>().join(","),
@@ -2593,7 +3189,7 @@ fn explore_sources_json(shared: &Shared) -> String {
 fn explore_list(shared: &Shared, path: &str) -> Result<String, String> {
     let path = path.trim();
     if path.is_empty() {
-        // Goc ao: moi o dia va moi remote la mot thu muc.
+        // Virtual root: every drive and remote is one folder.
         let mut items: Vec<String> = Vec::new();
         for d in local_drives() {
             items.push(format!(
@@ -2616,7 +3212,7 @@ fn explore_list(shared: &Shared, path: &str) -> Result<String, String> {
     }
     let text = run_capture(&shared.rclone, &["lsjson", path])?;
     let items = parse_json(text.trim()).as_arr();
-    // Gan duong dan day du de giao dien di tiep khong can doan.
+    // Attach the full path so the UI never has to guess.
     let base = path.trim_end_matches(['/', '\\']);
     let sep = if is_remote_path(path) || base.contains('/') { "/" } else { "\\" };
     let shown: Vec<String> = items
@@ -2705,7 +3301,7 @@ fn mount_virtual(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
         return Err("Choose a drive letter, e.g. X: (Windows), or an empty folder (Linux/macOS).".to_string());
     }
     {
-        let mut guard = shared.mount_child.lock().unwrap();
+        let mut guard = lock(&shared.mount_child);
         if let Some(child) = guard.as_mut() {
             if child.try_wait().map(|s| s.is_none()).unwrap_or(false) {
                 return Err("A virtual drive is already mounted. Unmount it first.".to_string());
@@ -2720,7 +3316,7 @@ fn mount_virtual(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
     let log_path = shared.log_dir.join("mount.log");
     let log_file = fs::File::create(&log_path).map_err(|e| e.to_string())?;
     let log_file2 = log_file.try_clone().map_err(|e| e.to_string())?;
-    let mut cmd = Command::new(&shared.rclone);
+    let mut cmd = command(&shared.rclone);
     cmd.args([
         "mount",
         &remote,
@@ -2761,8 +3357,8 @@ fn mount_virtual(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
             ))
         }
         _ => {
-            *shared.mount_child.lock().unwrap() = Some(child);
-            *shared.mount_info.lock().unwrap() = format!("{} -> {}", remote, target);
+            *lock(&shared.mount_child) = Some(child);
+            *lock(&shared.mount_info) = format!("{} -> {}", remote, target);
             Ok(format!(
                 "{{\"ok\":true,\"mounted\":{},\"message\":\"Mounted {} as drive {}. Open it in your file explorer and use it like a normal disk.\"}}",
                 js(&target),
@@ -2773,13 +3369,13 @@ fn mount_virtual(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
     }
 }
 fn unmount_virtual(shared: &Shared) -> Result<String, String> {
-    let mut guard = shared.mount_child.lock().unwrap();
+    let mut guard = lock(&shared.mount_child);
     if let Some(child) = guard.as_mut() {
         let _ = child.kill();
         let _ = child.wait();
     }
     *guard = None;
-    *shared.mount_info.lock().unwrap() = String::new();
+    *lock(&shared.mount_info) = String::new();
     Ok("{\"ok\":true,\"message\":\"Virtual drive unmounted.\"}".to_string())
 }
 
@@ -2792,7 +3388,7 @@ fn home_dir() -> PathBuf {
 }
 fn autostart_enabled() -> bool {
     if cfg!(windows) {
-        Command::new("reg")
+        command("reg")
             .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "AdamDrivika"])
             .output()
             .map(|o| o.status.success())
@@ -2814,9 +3410,9 @@ fn set_autostart(body: &Json) -> Result<String, String> {
     let mut note = String::new();
     if cfg!(windows) {
         let out = if enabled {
-            Command::new("reg").args(["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "AdamDrivika", "/t", "REG_SZ", "/d", &format!("\"{}\" --background", exe_s), "/f"]).output()
+            command("reg").args(["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "AdamDrivika", "/t", "REG_SZ", "/d", &format!("\"{}\" --background", exe_s), "/f"]).output()
         } else {
-            Command::new("reg").args(["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "AdamDrivika", "/f"]).output()
+            command("reg").args(["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "AdamDrivika", "/f"]).output()
         }.map_err(|e| format!("Could not run reg: {}", e))?;
         if enabled && !out.status.success() {
             return Err(format!("Windows refused the startup entry: {}", String::from_utf8_lossy(&out.stderr).trim()));
@@ -2827,9 +3423,9 @@ fn set_autostart(body: &Json) -> Result<String, String> {
             if let Some(d) = plist.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
             let content = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>com.adamusesai.drivika</string>\n<key>ProgramArguments</key><array><string>{}</string><string>--background</string></array>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><false/>\n</dict></plist>\n", exe_s);
             fs::write(&plist, content).map_err(|e| e.to_string())?;
-            let _ = Command::new("launchctl").args(["load", &plist.to_string_lossy()]).output();
+            let _ = command("launchctl").args(["load", &plist.to_string_lossy()]).output();
         } else {
-            let _ = Command::new("launchctl").args(["unload", &plist.to_string_lossy()]).output();
+            let _ = command("launchctl").args(["unload", &plist.to_string_lossy()]).output();
             let _ = fs::remove_file(&plist);
         }
     } else {
@@ -2838,9 +3434,9 @@ fn set_autostart(body: &Json) -> Result<String, String> {
             if let Some(d) = unit.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
             let content = format!("[Unit]\nDescription=Adam Drivika (background, scheduled backups)\nAfter=network.target\n\n[Service]\nExecStart=\"{}\" --background\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n", exe_s);
             fs::write(&unit, content).map_err(|e| e.to_string())?;
-            match Command::new("systemctl").args(["--user", "daemon-reload"]).output() {
+            match command("systemctl").args(["--user", "daemon-reload"]).output() {
                 Ok(_) => {
-                    match Command::new("systemctl").args(["--user", "enable", "adam-drivika.service"]).output() {
+                    match command("systemctl").args(["--user", "enable", "adam-drivika.service"]).output() {
                         Ok(o) if o.status.success() => {}
                         Ok(o) => note = format!(" Service file written, but systemctl enable failed: {}", String::from_utf8_lossy(&o.stderr).trim()),
                         Err(e) => note = format!(" Service file written, but systemctl could not run: {}", e),
@@ -2849,9 +3445,9 @@ fn set_autostart(body: &Json) -> Result<String, String> {
                 Err(e) => note = format!(" Service file written, but systemctl could not run: {}", e),
             }
         } else {
-            let _ = Command::new("systemctl").args(["--user", "disable", "adam-drivika.service"]).output();
+            let _ = command("systemctl").args(["--user", "disable", "adam-drivika.service"]).output();
             let _ = fs::remove_file(&unit);
-            let _ = Command::new("systemctl").args(["--user", "daemon-reload"]).output();
+            let _ = command("systemctl").args(["--user", "daemon-reload"]).output();
         }
     }
     Ok(format!(
@@ -2871,10 +3467,12 @@ fn vault_config(shared: &Shared) -> (String, String) {
 }
 fn vault_save(shared: &Shared, source: &str, target: &str, mounted: bool) {
     let text = format!("{{\"source\":{},\"target\":{},\"mounted\":{}}}", js(source), js(target), mounted);
-    let _ = fs::write(&shared.vault_path, text);
+    if let Err(e) = write_state_file(&shared.vault_path, &text) {
+        eprintln!("Adam Drivika: could not save vault settings: {}", e);
+    }
 }
 fn vault_is_mounted(shared: &Shared) -> bool {
-    let mut guard = shared.vault_child.lock().unwrap();
+    let mut guard = lock(&shared.vault_child);
     match guard.as_mut() {
         Some(child) => child.try_wait().map(|s| s.is_none()).unwrap_or(false),
         None => false,
@@ -2887,26 +3485,16 @@ fn vault_status_json(shared: &Shared) -> String {
         js(&source), js(&target), vault_is_mounted(shared)
     )
 }
-fn normalize_vault_path(path: &str) -> String {
-    let mut n = path.trim().replace('\\', "/");
-    while n.len() > 1 && n.ends_with('/') { n.pop(); }
-    // Windows drive letters and remote names compare case-insensitively.
-    if (n.len() >= 2 && n.as_bytes()[1] == b':') || is_remote_path(&n) {
-        n = n.to_lowercase();
-    }
-    n
-}
 fn path_in_vault(path: &str, source: &str, target: &str) -> bool {
-    let p = normalize_vault_path(path);
-    if p.is_empty() { return false; }
+    if path.trim().is_empty() { return false; }
+    let (p_prefix, p_parts, _) = normalize_any(path);
     for base in [source, target] {
-        let b = normalize_vault_path(base);
-        if b.is_empty() { continue; }
-        if p == b || p.starts_with(&format!("{}/", b)) {
-            return true;
-        }
-        // Vault mounted as a Windows drive letter, e.g. Y: or Y:/folder.
-        if b.len() == 2 && b.as_bytes()[1] == b':' && p.starts_with(&b) {
+        if base.trim().is_empty() { continue; }
+        let (b_prefix, b_parts, _) = normalize_any(base);
+        if p_prefix != b_prefix { continue; }
+        if p_parts.len() >= b_parts.len()
+            && p_parts.iter().zip(b_parts.iter()).all(|(a, b)| a == b)
+        {
             return true;
         }
     }
@@ -2935,7 +3523,7 @@ fn mount_vault(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
     if vault_is_mounted(shared) {
         return Err("The backup vault is already mounted. Unmount it first.".to_string());
     }
-    let main_mount = shared.mount_info.lock().unwrap().clone();
+    let main_mount = lock(&shared.mount_info).clone();
     if !main_mount.is_empty() && main_mount.to_lowercase().ends_with(&target.to_lowercase()) {
         return Err(format!("{} is already used by the combined virtual drive. Choose another drive letter or folder for the vault.", target));
     }
@@ -2946,7 +3534,7 @@ fn mount_vault(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
     let log_path = shared.log_dir.join("vault-mount.log");
     let log_file = fs::File::create(&log_path).map_err(|e| e.to_string())?;
     let log_file2 = log_file.try_clone().map_err(|e| e.to_string())?;
-    let mut child = Command::new(&shared.rclone)
+    let mut child = command(&shared.rclone)
         .args(["mount", &source, &target, "--read-only", "--vfs-cache-mode", "writes", "--dir-cache-time", "10s", "--volname", "Adam Backup Vault"])
         .stdout(Stdio::from(log_file))
         .stderr(Stdio::from(log_file2))
@@ -2966,7 +3554,7 @@ fn mount_vault(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
                 if log.trim().is_empty() { String::new() } else { format!(" Log: {}", log.trim().chars().take(600).collect::<String>()) }))
         }
         _ => {
-            *shared.vault_child.lock().unwrap() = Some(child);
+            *lock(&shared.vault_child) = Some(child);
             vault_save(shared, &source, &target, true);
             Ok(format!(
                 "{{\"ok\":true,\"mounted\":true,\"source\":{},\"target\":{},\"message\":{}}}",
@@ -2978,7 +3566,7 @@ fn mount_vault(shared: &Arc<Shared>, body: &Json) -> Result<String, String> {
 }
 fn stop_vault(shared: &Shared) -> Result<String, String> {
     {
-        let mut guard = shared.vault_child.lock().unwrap();
+        let mut guard = lock(&shared.vault_child);
         if let Some(child) = guard.as_mut() {
             let _ = child.kill();
             let _ = child.wait();
@@ -2997,7 +3585,7 @@ fn stream_preview(shared: &Shared, stream: &TcpStream, path: &str, download: boo
         .filter(|s| !s.is_empty() && !s.ends_with(':'))
         .unwrap_or("file")
         .to_string();
-    let mut child = match Command::new(&shared.rclone)
+    let mut child = match command(&shared.rclone)
         .args(["cat", path])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -3018,11 +3606,14 @@ fn stream_preview(shared: &Shared, stream: &TcpStream, path: &str, download: boo
     };
     let mut s = stream;
     let disposition = if download { "attachment" } else { "inline" };
+    let safe_name: String = name.chars()
+        .map(|c| if matches!(c, '"' | ';' | '\\') || (c as u32) < 0x20 { '_' } else { c })
+        .collect();
     let header = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Disposition: {}; filename=\"{}\"\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Disposition: {}; filename=\"{}\"\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: sandbox; default-src 'none'\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         mime_for(path),
         disposition,
-        name.replace('"', "")
+        safe_name
     );
     if s.write_all(header.as_bytes()).is_err() {
         let _ = child.kill();
@@ -3049,30 +3640,59 @@ fn stream_preview(shared: &Shared, stream: &TcpStream, path: &str, download: boo
 
 
 fn stream_thumb(shared: &Shared, stream: &TcpStream, path: &str) {
-    // Anh thu nho sieu nhe: doc file anh (tran 30 MB), thu ve toi da 160x160,
-    // nen JPEG chat luong 55. File khong phai anh hoac qua lon thi tra 415,
-    // giao dien tu dung bieu tuong chung theo nhom.
+    // Tiny thumbnails: check the size first, read at most 30 MB, shrink to
+    // 160x160 JPEG quality 55. Non-images and oversize files return 415 and
+    // the interface falls back to a group icon.
     let mut s = stream;
     let fail = |s: &mut &TcpStream| {
-        let payload = "Khong tao duoc anh thu nho.";
-        let _ = write!(s, "HTTP/1.1 415 Unsupported Media Type\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", payload.len(), payload);
+        let payload = "Could not create a thumbnail.";
+        let _ = write!(s, "HTTP/1.1 415 Unsupported Media Type\r\nContent-Type: text/plain; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", payload.len(), payload);
     };
-    let out = Command::new(&shared.rclone).args(["cat", path]).output();
-    let bytes = match out { Ok(o) if o.status.success() && o.stdout.len() <= 30_000_000 => o.stdout, _ => { fail(&mut s); return; } };
+    const THUMB_MAX: u64 = 30_000_000;
+    // Size first: local metadata, or the engine stat for remote files.
+    let known_size: Option<u64> = if is_remote_path(path) {
+        run_capture(&shared.rclone, &["lsjson", "--stat", path]).ok()
+            .and_then(|t| parse_json(t.trim()).get("Size").map(|v| v.as_f64() as u64))
+    } else {
+        fs::metadata(path).ok().map(|m| m.len())
+    };
+    if known_size.map(|n| n > THUMB_MAX).unwrap_or(false) {
+        fail(&mut s);
+        return;
+    }
+    let mut child = match command(&shared.rclone)
+        .args(["cat", path])
+        .stdout(Stdio::piped()).stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(_) => { fail(&mut s); return; }
+    };
+    let mut bytes: Vec<u8> = Vec::new();
+    if let Some(out) = child.stdout.take() {
+        // Hard cap on bytes read, whatever the size check said.
+        let _ = out.take(THUMB_MAX + 1).read_to_end(&mut bytes);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    if bytes.len() as u64 > THUMB_MAX {
+        fail(&mut s);
+        return;
+    }
     let img = match image::load_from_memory(&bytes) { Ok(i) => i, Err(_) => { fail(&mut s); return; } };
     let thumb = img.thumbnail(160, 160).to_rgb8();
     let mut jpg: Vec<u8> = Vec::new();
     let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 55);
     if enc.encode_image(&thumb).is_err() { fail(&mut s); return; }
-    let header = format!("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nCache-Control: private, max-age=3600\r\nConnection: close\r\n\r\n", jpg.len());
+    let header = format!("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nCache-Control: private, max-age=3600\r\nConnection: close\r\n\r\n", jpg.len());
     let _ = s.write_all(header.as_bytes());
     let _ = s.write_all(&jpg);
     let _ = s.flush();
 }
 
 // ---------- Agent API + MCP (v0.2) ----------
-// Nguyen tac: mac dinh khoa. Agent chi cham duoc thu muc/remote trong
-// agent-policy.json; ghi/xoa/sync la ba cong rieng, mac dinh tat.
+// Principle: locked by default. Agents only touch folders/remotes in
+// agent-policy.json; write/delete/sync are separate switches, all off.
 #[derive(Clone, Debug)]
 struct AgentPolicy {
     allowed_roots: Vec<String>,
@@ -3116,15 +3736,59 @@ fn json_compact(v: &Json) -> String {
         ),
     }
 }
-fn ensure_agent_files(exe_dir: &Path) -> (PathBuf, PathBuf, String) {
+// Per-user data folder: %APPDATA%\AdamDrivika on Windows,
+// ~/Library/Application Support/AdamDrivika on macOS,
+// $XDG_CONFIG_HOME/adam-drivika (or ~/.config/adam-drivika) on Linux.
+// ADAM_DATA_DIR overrides it (used by tests). Falls back to the exe folder
+// only if the data folder cannot be created, and says so on stderr.
+fn data_dir(exe_dir: &Path) -> PathBuf {
+    if let Ok(d) = std::env::var("ADAM_DATA_DIR") {
+        if !d.trim().is_empty() {
+            let dir = PathBuf::from(d);
+            let _ = fs::create_dir_all(&dir);
+            return dir;
+        }
+    }
+    let candidate = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("AdamDrivika"))
+    } else if cfg!(target_os = "macos") {
+        home_dir_path().map(|h| h.join("Library/Application Support/AdamDrivika"))
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(|d| PathBuf::from(d).join("adam-drivika"))
+            .or_else(|| home_dir_path().map(|h| h.join(".config/adam-drivika")))
+    };
+    if let Some(dir) = candidate {
+        match fs::create_dir_all(&dir) {
+            Ok(()) => return dir,
+            Err(e) => eprintln!("Adam Drivika: could not create data folder {} ({}); using the app folder instead.", dir.display(), e),
+        }
+    }
+    exe_dir.to_path_buf()
+}
+// Copy a state file from the old exe-folder location once, so existing
+// users keep their policy, token, profiles and stores after the move.
+fn migrate_state_file(exe_dir: &Path, data_dir: &Path, name: &str) -> PathBuf {
+    let target = data_dir.join(name);
+    if !target.exists() {
+        let old = exe_dir.join(name);
+        if old.exists() && old != target {
+            if let Ok(text) = fs::read_to_string(&old) {
+                let _ = write_state_file(&target, &text);
+            }
+        }
+    }
+    target
+}
+fn ensure_agent_files(exe_dir: &Path, data_dir: &Path) -> (PathBuf, PathBuf, String) {
     let policy_path = std::env::var("ADAM_AGENT_POLICY")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| exe_dir.join("agent-policy.json"));
+        .unwrap_or_else(|_| migrate_state_file(exe_dir, data_dir, "agent-policy.json"));
     let token_path = std::env::var("ADAM_AGENT_TOKEN_FILE")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| exe_dir.join("agent-token.txt"));
+        .unwrap_or_else(|_| migrate_state_file(exe_dir, data_dir, "agent-token.txt"));
     if !policy_path.exists() {
-        let _ = fs::write(
+        let _ = write_state_file(
             &policy_path,
             "{\n  \"_comment\": \"Agents may only touch the folders and remotes listed here. See Setup, Agent / MCP in the app for a sample generated for this computer. allow_write allows Copy/Mkdir/Move, allow_delete allows delete, allow_sync allows real mirror sync. All off by default.\",\n  \"allowed_roots\": [],\n  \"allowed_remotes\": [],\n  \"allow_write\": false,\n  \"allow_delete\": false,\n  \"allow_sync\": false,\n  \"max_list_entries\": 500\n}\n",
         );
@@ -3133,7 +3797,9 @@ fn ensure_agent_files(exe_dir: &Path) -> (PathBuf, PathBuf, String) {
         Ok(t) if t.trim().len() >= 16 => t.trim().to_string(),
         _ => {
             let t = format!("ats_{}", make_token());
-            let _ = fs::write(&token_path, format!("{}\n", t));
+            if let Err(e) = write_state_file(&token_path, &format!("{}\n", t)) {
+                eprintln!("Adam Drivika: could not save the agent token ({}). A new token will be generated next start.", e);
+            }
             t
         }
     };
@@ -3172,8 +3838,6 @@ fn normalize_local(path: &str) -> String {
     let unified = path.trim().replace('\\', "/");
     let (prefix, rest) = if unified.len() >= 2 && unified.as_bytes()[1] == b':' {
         (format!("{}:", &unified[..1]), &unified[2..])
-    } else if unified.starts_with('/') {
-        (String::new(), unified.as_str())
     } else {
         (String::new(), unified.as_str())
     };
@@ -3198,7 +3862,7 @@ fn normalize_local(path: &str) -> String {
 }
 fn path_compare_key(path: &str) -> String {
     let n = normalize_local(path);
-    // Duong dan Windows so sanh khong phan biet hoa thuong.
+    // Windows paths compare case-insensitively.
     if cfg!(windows) || (n.len() >= 2 && n.as_bytes()[1] == b':') {
         n.to_lowercase()
     } else {
@@ -3210,6 +3874,41 @@ fn is_absolute_local(path: &str) -> bool {
     p.starts_with('/')
         || p.starts_with("\\\\")
         || (p.len() >= 3 && p.as_bytes()[1] == b':' && (p.as_bytes()[2] == b'\\' || p.as_bytes()[2] == b'/'))
+}
+// Resolve symlinks/junctions for the existing part of a local path, then
+// re-attach the not-yet-existing tail lexically. This stops an allowed
+// folder containing a link to /etc (or C:\Windows) from escaping the policy.
+fn resolve_local(path: &str) -> String {
+    let unified = path.trim().replace('\\', "/");
+    let mut probe = PathBuf::from(path.trim());
+    let mut tail: Vec<String> = Vec::new();
+    loop {
+        if let Ok(canon) = fs::canonicalize(&probe) {
+            let mut resolved = canon.to_string_lossy().replace('\\', "/");
+            // Strip the Windows extended-length prefix for comparison.
+            if let Some(stripped) = resolved.strip_prefix("//?/") {
+                resolved = stripped.to_string();
+            }
+            for seg in tail.iter().rev() {
+                if seg != "." && seg != ".." {
+                    resolved = format!("{}/{}", resolved.trim_end_matches('/'), seg);
+                } else if seg == ".." {
+                    if let Some(idx) = resolved.rfind('/') {
+                        resolved.truncate(idx.max(1));
+                    }
+                }
+            }
+            return normalize_key(&resolved);
+        }
+        match probe.file_name() {
+            Some(name) => {
+                tail.push(name.to_string_lossy().to_string());
+                if !probe.pop() { break; }
+            }
+            None => break,
+        }
+    }
+    normalize_key(&unified)
 }
 fn authorize_path(policy: &AgentPolicy, path: &str) -> Result<(), String> {
     let path = path.trim();
@@ -3229,10 +3928,19 @@ fn authorize_path(policy: &AgentPolicy, path: &str) -> Result<(), String> {
     if !is_absolute_local(path) {
         return Err("Agents only accept absolute local paths, for example a full folder path on this computer.".to_string());
     }
-    let key = path_compare_key(path);
+    let key = resolve_local(path);
+    let key_ci = key.to_lowercase();
     for root in &policy.allowed_roots {
-        let root_key = path_compare_key(root);
-        if key == root_key || key.starts_with(&format!("{}/", root_key.trim_end_matches('/'))) {
+        let root_key = resolve_local(root);
+        let root_trim = root_key.trim_end_matches('/');
+        // Windows drive paths compare case-insensitively; POSIX paths do not.
+        let drive_path = root_key.starts_with("drive:") || (root_key.len() >= 2 && root_key.as_bytes()[1] == b':');
+        let (k, r) = if drive_path || cfg!(windows) {
+            (key_ci.clone(), root_trim.to_lowercase())
+        } else {
+            (key.clone(), root_trim.to_string())
+        };
+        if k == r || k.starts_with(&format!("{}/", r)) {
             return Ok(());
         }
     }
@@ -3264,7 +3972,7 @@ fn arg_str(args: &Json, key: &str) -> String {
 }
 fn start_agent_job(shared: &Arc<Shared>, job: Json) -> Result<String, String> {
     {
-        let mut q = shared.queue.lock().unwrap();
+        let mut q = lock(&shared.queue);
         if q.running {
             return Err("A queue is already running. Wait for it or check ats_job_status.".to_string());
         }
@@ -3422,7 +4130,7 @@ fn agent_tool_inner(shared: &Arc<Shared>, tool: &str, args: &Json) -> Result<Str
                     Json::Num(args.get("transfers").map(|v| v.as_f64()).unwrap_or(4.0)),
                 ),
             ]);
-            // Kiem tra lenh hop le truoc khi dua vao hang doi.
+            // Validate the command before queueing it.
             build_job_args(&job)?;
             start_agent_job(shared, job)
         }
@@ -3496,6 +4204,7 @@ fn agent_tool(shared: &Arc<Shared>, tool: &str, args: &Json) -> Result<String, S
     }
     result
 }
+#[allow(clippy::useless_format)]
 fn agent_tools_list_json() -> String {
     let path_prop = "{\"type\":\"string\",\"description\":\"Absolute local path or remote:path; must be inside the policy\"}";
     let tools: Vec<String> = vec![
@@ -3531,7 +4240,15 @@ fn run_mcp(shared: Arc<Shared>) {
         if line.trim().is_empty() {
             continue;
         }
-        let req = parse_json(line.trim());
+        if line.len() > 2_000_000 { break; }
+        let req = match parse_json_result(line.trim()) {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = writeln!(writer, "{{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{{\"code\":-32700,\"message\":{}}}}}", js(&e));
+                let _ = writer.flush();
+                continue;
+            }
+        };
         let method = req.get("method").map(|v| v.as_str()).unwrap_or("").to_string();
         if method.starts_with("notifications/") {
             continue;
@@ -3594,9 +4311,9 @@ fn home_dir_path() -> Option<PathBuf> {
 fn policy_sample_json(shared: &Shared) -> String {
     // Sample generated for THIS computer: the user's real Downloads folder
     // (or home folder) and the store names actually connected here.
-    let root = home_dir_path().and_then(|home| {
+    let root = home_dir_path().map(|home| {
         let downloads = home.join("Downloads");
-        if downloads.is_dir() { Some(downloads) } else { Some(home) }
+        if downloads.is_dir() { downloads } else { home }
     });
     let roots = match &root {
         Some(r) => format!("[{}]", js(&r.to_string_lossy())),
@@ -3633,6 +4350,8 @@ fn agent_info_json(shared: &Shared) -> String {
     )
 }
 
+
+const INDEX_HTML: &str = include_str!("ui.html");
 
 #[cfg(test)]
 mod tests {
@@ -3692,9 +4411,11 @@ mod tests {
     }
     #[test]
     fn agent_policy_chan_ngoai_vung() {
-        let mut p = AgentPolicy::default();
-        p.allowed_roots = vec!["D:\\Work Files".to_string(), "/tmp/ats".to_string()];
-        p.allowed_remotes = vec!["drive-chinh".to_string()];
+        let p = AgentPolicy {
+            allowed_roots: vec!["D:\\Work Files".to_string(), "/tmp/ats".to_string()],
+            allowed_remotes: vec!["drive-chinh".to_string()],
+            ..Default::default()
+        };
         assert!(authorize_path(&p, "D:\\Work Files\\Video\\a.mp4").is_ok());
         assert!(authorize_path(&p, "d:\\work files\\video").is_ok());
         assert!(authorize_path(&p, "D:\\Work Files2\\a.mp4").is_err());
@@ -3728,7 +4449,7 @@ mod tests {
         let sc = tray_script("http://127.0.0.1:18766/", 4242, Path::new(r"C:\Drivika\logo.ico"));
         assert!(sc.contains("Open Adam Drivika"));
         assert!(sc.contains("Open setup guide"));
-        assert!(sc.contains("?guide=auto"));
+        assert!(sc.contains("guide=auto"));
         assert!(sc.contains("Stop-Process -Id 4242"));
         assert!(sc.contains("logo.ico"));
         assert!(!sc.contains("agent-token"));
@@ -3860,6 +4581,120 @@ mod tests {
         assert_eq!(cloud_provider_label(""), None);
     }
 
+    #[test]
+    fn audit_dest_root_every_form() {
+        for dest in ["D:", "D:\\", "D:\\.", "D:/.", "D:/", "/.", "//", "/",
+                     "/home/..", "gdrive:.", "gdrive:/.", "gdrive:", "gdrive:/",
+                     "gdrive:a/..", ".", "..", "./", "\\\\server\\share",
+                     "gdrive:./a/../.."] {
+            assert!(dest_is_root(dest), "should be root: {}", dest);
+        }
+        for dest in ["D:\\Backup", "gdrive:MyBackup", "/home/user/backup",
+                     "gdrive:a/b/..", "relative/folder"] {
+            assert!(!dest_is_root(dest), "should not be root: {}", dest);
+        }
+        // Mirror sync into D: must not build a command.
+        let job = parse_json(r#"{"source":"gdrive:Data","dest":"D:","mode":"sync"}"#);
+        assert!(build_job_args(&job).is_err());
+    }
+    #[test]
+    fn audit_vault_path_variants() {
+        let src = "backup-store:MyBackup";
+        for path in ["backup-store:/MyBackup/current/a.txt",
+                     "backup-store:./MyBackup/a.txt",
+                     "backup-store:Other/../MyBackup/a.txt",
+                     "backup-store:MyBackup/./current/../current/a.txt"] {
+            assert!(path_in_vault(path, src, "Y:"), "vault: {}", path);
+        }
+        assert!(path_in_vault("/home/u/./AdamDrivikaVault/a.txt",
+            "/home/u/AdamDrivikaVault", ""));
+        assert!(!path_in_vault("backup-store:Other/MyBackup/a.txt", src, "Y:"));
+    }
+    #[test]
+    fn audit_json_truncated_errors_not_hangs() {
+        for bad in ["[", "{", "{\"a\":", "[1,", "\"abc", "tru", "[}", "{]",
+                    "{\"a\" 1}", "[1 2]", "", "nul", "[[]", "{\"a\":1}x"] {
+            assert!(parse_json_result(bad).is_err(), "should fail: {:?}", bad);
+            assert!(matches!(parse_json(bad), Json::Null));
+        }
+        assert!(parse_json_result("[1,2,{\"a\":\"b\"}]").is_ok());
+        let deep = "[".repeat(500);
+        assert!(parse_json_result(&deep).is_err());
+    }
+    #[test]
+    fn audit_host_origin_cookie_helpers() {
+        assert!(host_allowed("127.0.0.1:18766", 18766));
+        assert!(host_allowed("localhost:18766", 18766));
+        assert!(!host_allowed("evil.example:18766", 18766));
+        assert!(!host_allowed("127.0.0.1:9999", 18766));
+        assert!(!host_allowed("", 18766));
+        assert!(origin_allowed("http://127.0.0.1:18766", 18766));
+        assert!(!origin_allowed("https://evil.example", 18766));
+        assert_eq!(cookie_value("a=1; drivika_session=abc; b=2", "drivika_session"), "abc");
+        assert!(!INDEX_HTML.contains("__TOKEN__"));
+        assert!(!INDEX_HTML.contains("token="));
+    }
+    #[test]
+    fn audit_tokens_are_os_random() {
+        let a = make_token();
+        let b = make_token();
+        assert_eq!(a.len(), 64);
+        assert_ne!(a, b);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+    #[test]
+    fn audit_secret_pattern_matching() {
+        assert!(secret_pattern_match("docs/tokenomics.xlsx"));
+        assert!(secret_pattern_match("secret-santa.docx"));
+        assert!(secret_pattern_match("deck.key"));
+        assert!(secret_pattern_match("cert.pem"));
+        assert!(secret_pattern_match(".env"));
+        assert!(secret_pattern_match("my-credentials.json"));
+        assert!(!secret_pattern_match("report.docx"));
+        assert!(!secret_pattern_match("monkey.png"));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn audit_agent_symlink_escape_blocked() {
+        let base = std::env::temp_dir().join(format!("drivika-audit-{}", make_token()));
+        let allowed = base.join("allowed");
+        fs::create_dir_all(&allowed).unwrap();
+        std::os::unix::fs::symlink("/etc", allowed.join("link")).unwrap();
+        let p = AgentPolicy {
+            allowed_roots: vec![allowed.to_string_lossy().to_string()],
+            ..Default::default()
+        };
+        let escape = allowed.join("link/hostname").to_string_lossy().to_string();
+        assert!(authorize_path(&p, &escape).is_err());
+        let inside = allowed.join("file.txt").to_string_lossy().to_string();
+        assert!(authorize_path(&p, &inside).is_ok());
+        let _ = fs::remove_dir_all(&base);
+    }
+    #[test]
+    fn audit_atomic_state_write() {
+        let dir = std::env::temp_dir().join(format!("drivika-state-{}", make_token()));
+        let path = dir.join("state.json");
+        write_state_file(&path, "{\"a\":1}").unwrap();
+        write_state_file(&path, "{\"a\":2}").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{\"a\":2}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn audit_backup_default_keeps_sensitive_files() {
+        // No exclude_secrets in the job: no --exclude flags at all.
+        let job = parse_json(r#"{"source":"a:Data","dest":"b:Backup","mode":"snapshot"}"#);
+        let args = build_job_args(&job).unwrap();
+        assert!(!args.iter().any(|a| a == "--exclude"));
+        let job2 = parse_json(r#"{"source":"a:Data","dest":"b:Backup","mode":"snapshot","exclude_secrets":true}"#);
+        let args2 = build_job_args(&job2).unwrap();
+        assert!(args2.iter().any(|a| a == "--exclude"));
+    }
+
 }
 
-const INDEX_HTML: &str = include_str!("ui.html");

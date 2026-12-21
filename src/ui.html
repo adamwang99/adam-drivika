@@ -422,7 +422,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 </div></div>
 <div id="setup-backup" class="setup-panel hidden">
   <div class="card">
-    <h2><svg class="ic"><use href="#i-shield"/></svg>Auto backup<span class="info" tabindex="0" data-tip="First connect a main store and a backup store on a different account, ideally a different provider, in Connect stores. Each profile runs on schedule: the latest copy lives in destination/current, overwritten or deleted files move to destination/versions. Sensitive files are excluded automatically.">i</span></h2>
+    <h2><svg class="ic"><use href="#i-shield"/></svg>Auto backup<span class="info" tabindex="0" data-tip="First connect a main store and a backup store on a different account, ideally a different provider, in Connect stores. Each profile runs on schedule: the latest copy lives in destination/current, overwritten or deleted files move to destination/versions. Excluding sensitive files is optional and off by default; skipped files are reported by name in the profile list.">i</span></h2>
     <div class="grid" style="margin-top:6px">
       <div><label>Profile name</label><input type="text" id="bkName" placeholder="Example: Main Drive to backup Drive"></div>
       <div><label>Schedule</label><div class="row">
@@ -442,11 +442,15 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
       <div><label>Backup store folder (different account)</label><div class="row"><input type="text" id="bkDest" placeholder="backup-store:MyBackup"><button class="btn ghost narrow" onclick="openPicker('bkDest')">Browse</button></div></div>
       <div><label>Second replica, RAID-style (leave empty for one location)</label><div class="row"><input type="text" id="bkDest2" placeholder="second-store:MyBackup or another disk"><button class="btn ghost narrow" onclick="openPicker('bkDest2')">Browse</button></div>
       <div class="hint">Writes the same data to two independent places, so losing one still leaves the other. A different account, ideally a different provider, is best.</div></div>
+      <div class="row" style="align-items:end">
+        <label style="flex:1;margin:0;font-weight:600"><input type="checkbox" id="bkExcludeSecrets"> Exclude sensitive files<span class="info" tabindex="0" data-tip="Off by default, so everything is backed up. When on, files matching *.key, *.pem, .env, *token*, *secret* or *credential* are skipped, and the skipped file names are reported in the profile list below after each run. Only turn this on if you keep those files backed up somewhere else.">i</span></label>
+        <div style="flex:0 0 150px"><label style="margin-top:0">Keep versions<span class="info" tabindex="0" data-tip="How many older snapshot version folders to keep. 0 keeps all versions. A number above 0 prunes older version folders beyond that count after a successful backup.">i</span></label><input type="number" id="bkKeepVersions" value="0" min="0" step="1" title="0 = keep all versions"></div>
+      </div>
     </div>
     <div class="row" style="margin-top:14px"><button class="btn narrow" onclick="saveBackup()">Save profile and enable schedule</button></div>
     <div id="bkMsg" class="msg"></div>
     <div id="bkList" style="margin-top:10px"></div>
-    <div class="notice">A restore test does two things: it compares the source Drive with the backup, and downloads one sample file from the backup to this computer. Run it weekly. With Run at startup below, the app runs in the background from sign-in; if the computer is off at the scheduled time, the backup catches up later the same day.</div>
+    <div class="notice">A restore test does a one-way comparison from the source to the backup and downloads one sample file from the backup to this computer. That checks those paths; it does not prove every file can be restored. Run it weekly. With Run at startup below, the app runs in the background from sign-in; if the computer is off at the scheduled time, the backup catches up later the same day.</div>
   </div>
 
   <div class="card">
@@ -538,7 +542,6 @@ Body: {"tool":"ats_list_files","arguments":{"path":"your-store:Folder"}}</pre>
 <footer>Your files stay in your own accounts.<span class="info" tabindex="0" data-tip="Copy never deletes the destination. Snapshot writes the latest copy to destination/current and older versions to destination/versions. Mirror sync deletes extra files at the destination; always dry-run first.">i</span></footer>
 
 <script>
-const TOKEN="__TOKEN__";
 let queue=[];let remotes=[];let wasRunning=false;let powerTimer=null;
 const $=id=>document.getElementById(id);
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
@@ -575,7 +578,7 @@ const DOCS=[
 {id:"quick",t:"Quick start",b:"1. Connect a main store in Setup, Connect stores. 2. Connect a backup store on a different account, ideally a different provider. 3. Mount the combined drive X: and the read-only vault Y:. 4. Schedule a snapshot backup and enable Run at startup. 5. Check Safety reaches 3/3 on This PC."},
 {id:"connect",t:"Connect stores",b:"Google Drive, OneDrive, Dropbox and Box sign in on the provider own page; the app never sees your password. Telegram uses a spare account and a private channel. Discord uses a webhook from your own private channel. Local / NAS uses a folder you can already open. Declare each account email so duplicate accounts are flagged; only a masked form and a hash are stored."},
 {id:"virtual",t:"Virtual drive X: / Y:",b:"In File Explorer, Virtual drive, tick several stores and accounts to merge them into one drive X:, one folder per store, capacity adds up. Windows needs the free WinFsp driver once. Mount the backup separately as Y:, read-only: view and copy out only, writing and deleting are blocked for you and for agents. Restore by copying from Y: to X: or a local disk."},
-{id:"backup",t:"Backup + restore",b:"Snapshot keeps the latest copy in destination/current and older versions in destination/versions, so a mistaken delete at the source does not destroy the backup. Add a second replica on a different account or provider. Sensitive files are excluded automatically. Run Verify restore weekly: it compares source with backup and downloads one sample file. Schedules, snapshot version folder names (destination/versions/YYYYMMDD-HHMMSS) and logs all use your computer local time zone, shown in Setup, Backup; if you move the computer to another time zone the schedule follows the computer. Profiles saved earlier keep their chosen hour and minute, read as local time on the current computer."},
+{id:"backup",t:"Backup + restore",b:"Snapshot keeps the latest copy in destination/current and older versions in destination/versions, so a mistaken delete at the source does not destroy the backup. Add a second replica on a different account or provider. Excluding sensitive files (*.key, *.pem, .env, *token*, *secret*, *credential*) is optional and off by default; when on, skipped file names are reported in the profile list. Run the restore test weekly: it does a one-way comparison from source to backup and downloads one sample file from the backup. That checks those paths, it does not prove every file can be restored. Schedules, snapshot version folder names (destination/versions/YYYYMMDD-HHMMSS) and logs all use your computer local time zone, shown in Setup, Backup; if you move the computer to another time zone the schedule follows the computer. Profiles saved earlier keep their chosen hour and minute, read as local time on the current computer."},
 {id:"spare",t:"Discord / Telegram spare vault",b:"Discord splits files into 19 MiB parts in your private channel with a manifest and SHA-256 checks; the webhook is a write key, never share it, and files are not encrypted in this version. Telegram stores files in a private channel of a spare account. Neither provider promises storage: second or third copy only, never your only copy."},
 {id:"storage",t:"Storage",b:"Storage manages connected online stores only: provider, masked account, role (main, backup, spare), total, used and free space reported by each provider, and connection status. Free space in one store cannot be used by another. Stores that do not report capacity, such as Telegram or Discord, are labelled instead of guessed. Local disks appear on This PC and in File Explorer only so you can pick sources and destinations. Adam Drivika focuses on data in your virtual drive and connected stores; your operating system manages local disks and installed apps, so there is no installed-software manager here."},
 {id:"agent",t:"Agent / MCP",b:"Agents connect over MCP (run the app with the mcp argument) or the local HTTP API. By default agents are locked out: agent-policy.json lists allowed folders and remotes, and write, delete and mirror sync are separate switches, all off by default. Copy the agent prompt above and paste it to your agent. Never expose the port and never share the token file."},
@@ -585,7 +588,7 @@ function copyDocSection(id,btn){const d=DOCS.find(x=>x.id===id);if(d)copyText("#
 (function(){const g=$("docsGrid");if(g)g.innerHTML=DOCS.map(d=>'<div class="card" id="doc-'+d.id+'"><h3>'+esc(d.t)+'</h3><p>'+esc(d.b)+'</p><div class="copy-row"><button class="btn ghost narrow" onclick="copyDocSection('+arg(d.id)+',this)">Copy section</button></div></div>').join("")})();
 
 function fmt(n){n=Number(n||0);const u=["B","KB","MB","GB","TB"];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return n.toFixed(n>=100?0:n>=10?1:2)+" "+u[i]}
-async function api(path,opts={}){opts.headers=Object.assign({"X-Adam-Token":TOKEN,"Content-Type":"application/json"},opts.headers||{});const r=await fetch(path,opts);const j=await r.json().catch(()=>({ok:false,error:"Unreadable response"}));if(!r.ok||j.ok===false)throw new Error(j.error||("Error "+r.status));return j}
+async function api(path,opts={}){opts.credentials=opts.credentials||"same-origin";opts.headers=Object.assign({"Content-Type":"application/json"},opts.headers||{});const r=await fetch(path,opts);const j=await r.json().catch(()=>({ok:false,error:"Unreadable response"}));if(!r.ok||j.ok===false)throw new Error(j.error||("Error "+r.status));return j}
 function setMsg(id,text,ok){const e=$(id);e.textContent=text||"";e.className="msg "+(ok?"ok":"err")}
 function showTab(tab){document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===tab));["thispc","explorer","transfer","setup","about"].forEach(t=>$("tab-"+t).classList.toggle("hidden",t!==tab));if(tab==="thispc")loadThisPc();if(tab==="about"){const hb=document.querySelector(".home-banner");const ab=$("aboutBanner");if(hb&&ab&&!ab.src)ab.src=hb.src}}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
@@ -594,7 +597,7 @@ function gotoSetup(panel){showTab("setup");showSetup(panel)}
 function modeText(){const m=$("mode").value;const box=$("modeNote");if(m==="copy"){box.className="notice green";box.innerHTML="<b>Safe copy:</b> adds and updates only, deletes nothing."}else if(m==="snapshot"){box.className="notice";box.innerHTML="<b>Snapshot:</b> latest in <code>current</code>, older versions kept."}else{box.className="notice red";box.innerHTML="<b>Mirror sync deletes</b> extra files at the destination. Dry-run first."}}
 $("mode").onchange=modeText;modeText();
 async function loadStatus(){try{const s=await api("/api/status");remotes=s.remotes||[];const bv=$("bkVia");if(bv)bv.innerHTML='<option value="">Store used to read the link (when the source is a link)</option>'+remotes.map(r=>'<option value="'+esc(r)+'">'+esc(r)+'</option>').join("");if(s.timezone)$("bkTz").textContent="Your computer time: "+s.timezone.name+" ("+s.timezone.utc_offset+")";$("statusBox").innerHTML="<b>Ready</b><br>"+(s.remotes?s.remotes.length:0)+" stores connected";
-$("remotes").innerHTML=remotes.length?remotes.map(r=>`<span class="chip">${esc(r)}: <button onclick="fillPath('source','${esc(r)}:')">as source</button><button onclick="fillPath('dest','${esc(r)}:')">as destination</button></span>`).join(""):'<span class="hint">No store connected yet.</span>';
+$("remotes").innerHTML=remotes.length?remotes.map(r=>`<span class="chip">${esc(r)}: <button onclick="fillPath(${arg("source")},${arg(r+":")})">as source</button><button onclick="fillPath(${arg("dest")},${arg(r+":")})">as destination</button></span>`).join(""):'<span class="hint">No store connected yet.</span>';
 const via=$("viaRemote");const old=via.value;via.innerHTML='<option value="">— choose a connected store —</option>'+remotes.map(r=>`<option value="${esc(r)}">${esc(r)}:</option>`).join("");via.value=remotes.includes(old)?old:(remotes[0]||"");
 }catch(e){$("statusBox").textContent=e.message}renderSafety()}
 function fillPath(id,val){$(id).value=val;$(id).focus()}
@@ -610,7 +613,7 @@ const PROVIDERS=[
 ];
 let cloudProvider="onedrive";
 function providerBtn(pr,onclick,on){return '<button type="button" class="prov-btn'+(on?" on":"")+'" data-prov="'+pr.id+'" onclick="'+onclick+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+pr.icon+'</svg>'+pr.label+'</button>'}
-function renderProvGrid(sel){$("provGrid").innerHTML=PROVIDERS.map(pr=>providerBtn(pr,"selectProvider('"+pr.id+"')",pr.id===sel)).join("")}
+function renderProvGrid(sel){$("provGrid").innerHTML=PROVIDERS.map(pr=>providerBtn(pr,"selectProvider("+arg(pr.id)+")",pr.id===sel)).join("")}
 function selectProvider(id){
  const pr=PROVIDERS.find(x=>x.id===id)||PROVIDERS[0];
  renderProvGrid(pr.id);
@@ -716,7 +719,7 @@ $("guideDots").querySelectorAll("i").forEach((d,i)=>d.classList.toggle("on",i<=g
 $("guideTitle").textContent=g.title;$("guideArt").innerHTML=g.art;
 $("guideLines").innerHTML=g.lines.map(l=>"<li>"+l+"</li>").join("");
 const gp=$("guideProviders");
-if(g.pick!==undefined){gp.classList.remove("hidden");gp.innerHTML=PROVIDERS.map(pr=>providerBtn(pr,"guidePick("+g.pick+",'"+pr.id+"')",guideProv[g.pick]===pr.id)).join("")}else gp.classList.add("hidden");
+if(g.pick!==undefined){gp.classList.remove("hidden");gp.innerHTML=PROVIDERS.map(pr=>providerBtn(pr,"guidePick("+g.pick+","+arg(pr.id)+")",guideProv[g.pick]===pr.id)).join("")}else gp.classList.add("hidden");
 $("guideBack").disabled=guideStep===0;
 $("guideNext").textContent=guideStep===4?"Finish":"Next";
 $("guideAction").textContent=g.pick!==undefined?g.action+" "+(PROVIDERS.find(x=>x.id===guideProv[g.pick])||{}).label:g.action}
@@ -811,7 +814,7 @@ function renderAccounts(){
       const check=a.duplicate?'<b style="color:#b42318">⚠️ Same account as '+esc(a.duplicate_with)+'</b>'
         :(a.declared?'<span style="color:#137a4a">Declared</span>':'<span style="color:#a16207">Email not declared — duplicate check unavailable</span>');
       const emailCell=a.declared?esc(a.masked_email)
-        :'<span class="row"><input type="email" id="accEmail-'+esc(a.name)+'" placeholder="you@gmail.com" autocomplete="off"><button class="btn narrow" onclick="saveAccountEmail('+arg(a.name)+'\')">Save</button></span>';
+        :'<span class="row"><input type="email" id="accEmail-'+esc(a.name)+'" placeholder="you@gmail.com" autocomplete="off"><button class="btn narrow" onclick="saveAccountEmail('+arg(a.name)+')">Save</button></span>';
       return '<div class="row" style="align-items:center;padding:8px 0;border-bottom:1px solid var(--line)">'
         +'<span style="flex:1"><b>'+esc(a.name)+'</b></span><span style="flex:1">'+emailCell+'</span>'
         +'<span style="flex:0 0 90px">'+roleLabel(a.role)+'</span><span style="flex:1">'+check+'</span></div>';
@@ -916,10 +919,10 @@ const t=new Date(it.ModTime),now=new Date();const day=x=>new Date(x.getFullYear(
 const diff=Math.round((day(now)-day(t))/86400000);
 if(diff<=0)return "Today";if(diff===1)return "Yesterday";if(diff<7)return "This week";if(diff<30)return "This month";return "Older"}
 function xpThumb(it){const e=(it.Name.split(".").pop()||"").toLowerCase();const full=it.full_path||it.Path;
-if(!it.IsDir&&["png","jpg","jpeg","gif","webp","bmp"].includes(e))return '<img loading="lazy" decoding="async" src="/api/explore/thumb?path='+encodeURIComponent(full)+'&token='+TOKEN+'" alt="" onerror="this.outerHTML=\'🖼️\'">';
+if(!it.IsDir&&["png","jpg","jpeg","gif","webp","bmp"].includes(e))return '<img loading="lazy" decoding="async" src="/api/explore/thumb?path='+encodeURIComponent(full)+'" alt="" onerror="this.outerHTML=\'🖼️\'">';
 return fileIcon(it.Name,it.IsDir)}
 function xpSelect(full,isDir){xpSelected=full;renderExplore();if(!isDir)exploreOpen(full,false);
-else{$("explorePreview").innerHTML='<div style="font-size:44px">📁</div><h3 style="margin:6px 0;word-break:break-all">'+esc(full.split(/[\\/]/).filter(Boolean).pop()||full)+'</h3><div class="hint" style="word-break:break-all">'+esc(full)+'</div><div class="row" style="margin-top:12px"><button class="btn narrow" onclick="exploreGo('+arg(full)+')">Open folder</button><button class="btn ghost narrow" onclick="useAsPath('+arg(full)+',"source")">Use as source</button><button class="btn ghost narrow" onclick="useAsPath('+arg(full)+',"dest")">Use as destination</button></div>'}}
+else{$("explorePreview").innerHTML='<div style="font-size:44px">📁</div><h3 style="margin:6px 0;word-break:break-all">'+esc(full.split(/[\\/]/).filter(Boolean).pop()||full)+'</h3><div class="hint" style="word-break:break-all">'+esc(full)+'</div><div class="row" style="margin-top:12px"><button class="btn narrow" onclick="exploreGo('+arg(full)+')">Open folder</button><button class="btn ghost narrow" onclick="useAsPath('+arg(full)+','+arg("source")+')">Use as source</button><button class="btn ghost narrow" onclick="useAsPath('+arg(full)+','+arg("dest")+')">Use as destination</button></div>'}}
 function exploreBack(){const prev=xpHistory.pop();if(prev!==undefined)exploreGo(prev,true)}
 
 
@@ -953,12 +956,12 @@ async function loadBackups(){try{const r=await api("/api/backup/profiles");const
 $("bkList").innerHTML=ps.length?ps.map(p=>'<div class="queue-item"><div><b>'+esc(p.name)+'</b> '+(p.enabled?'<span class="badge ok">schedule on</span>':'<span class="badge">off</span>')
 +'<br><span class="small">'+esc(p.source)+' → '+esc(p.dest)+' · '+bkModeText(p)+' · '+bkScheduleText(p)
 +(p.last_run?'<br>Last run: '+esc(p.last_run)+' · '+esc(p.last_result||""):"")
-+(p.last_verify?'<br>Restore test: '+esc(p.last_verify)+' · '+esc(p.verify_result||""):"")+'</span></div>'
++(p.last_success?'<br>Last successful backup: '+esc(p.last_success):"")+(p.last_skipped&&(!Array.isArray(p.last_skipped)||p.last_skipped.length)?'<br>Skipped sensitive files: '+esc(Array.isArray(p.last_skipped)?p.last_skipped.join(", "):p.last_skipped):"")+(p.exclude_secrets?' · sensitive files excluded':"")+(p.keep_versions?' · keep '+esc(p.keep_versions)+' versions':"")+(p.last_verify?'<br>Restore test: '+esc(p.last_verify)+' · '+esc(p.verify_result||""):"")+'</span></div>'
 +'<div class="row" style="flex:0 0 auto"><button class="btn ghost narrow" onclick="runBackup('+arg(p.name)+')">Run now</button>'
 +'<button class="btn ghost narrow" onclick="verifyBackup('+arg(p.name)+')">Restore test</button>'
 +'<button class="btn danger narrow" onclick="deleteBackup('+arg(p.name)+')">Delete profile</button></div></div>').join("")
 :'<div class="hint">No backup profiles yet.</div>'}catch(e){setMsg("bkMsg",e.message)}}
-async function saveBackup(){if(!sameAccountConfirm($("bkDest").value,$("bkSource").value))return;if($("bkDest2").value&&!sameAccountConfirm($("bkDest2").value,$("bkSource").value))return;if($("bkSource").value.includes("drive.google.com")&&$("bkSource").value.includes("/folders/")&&!$("bkVia").value){setMsg("bkMsg","The source is a Drive folder link: choose the Drive used to read it below the source field. A read-only Drive works.");return}try{const r=await api("/api/backup/profiles",{method:"POST",body:JSON.stringify({name:$("bkName").value,source:$("bkSource").value,dest:$("bkDest").value,dest2:$("bkDest2").value,hour:+$("bkHour").value,minute:+$("bkMinute").value,enabled:true,freq:$("bkFreq").value,weekday:+$("bkWeekday").value,day_of_month:+$("bkDay").value,mode:$("bkMode").value,via_remote:$("bkVia").value})});
+async function saveBackup(){if(!sameAccountConfirm($("bkDest").value,$("bkSource").value))return;if($("bkDest2").value&&!sameAccountConfirm($("bkDest2").value,$("bkSource").value))return;if($("bkSource").value.includes("drive.google.com")&&$("bkSource").value.includes("/folders/")&&!$("bkVia").value){setMsg("bkMsg","The source is a Drive folder link: choose the Drive used to read it below the source field. A read-only Drive works.");return}try{const r=await api("/api/backup/profiles",{method:"POST",body:JSON.stringify({name:$("bkName").value,source:$("bkSource").value,dest:$("bkDest").value,dest2:$("bkDest2").value,hour:+$("bkHour").value,minute:+$("bkMinute").value,enabled:true,freq:$("bkFreq").value,weekday:+$("bkWeekday").value,day_of_month:+$("bkDay").value,mode:$("bkMode").value,via_remote:$("bkVia").value,exclude_secrets:$("bkExcludeSecrets").checked,keep_versions:Math.max(0,parseInt($("bkKeepVersions").value||"0",10)||0)})});
 setMsg("bkMsg",r.message,true);loadBackups()}catch(e){setMsg("bkMsg",e.message)}}
 async function runBackup(name){try{const r=await api("/api/backup/run",{method:"POST",body:JSON.stringify({name})});setMsg("bkMsg",r.message,true);setTimeout(loadBackups,1500)}catch(e){setMsg("bkMsg",e.message)}}
 async function verifyBackup(name){setMsg("bkMsg","Comparing and test-restoring…",true);try{const r=await api("/api/backup/verify",{method:"POST",body:JSON.stringify({name})});setMsg("bkMsg",r.message,true);loadBackups()}catch(e){setMsg("bkMsg",e.message)}}
@@ -992,7 +995,7 @@ const item=(label,fn,disabled)=>'<div style="padding:9px 12px;border-radius:8px;
 let h="";const ro=inVault(exploreCurrent);
 if(ro)h+='<div class="small" style="padding:6px 12px;font-weight:700">Read-only backup vault</div>';
 if(full){h+=item("Copy (Ctrl+C)","xpCopy(false)");if(!ro)h+=item("Cut (Ctrl+X)","xpCopy(true)");
-h+=item("Open","exploreOpen('"+esc(full).replace(/'/g,"\\'")+"',"+(isDir?"true":"false")+")");
+h+=item("Open","exploreOpen("+arg(full)+","+(isDir?"true":"false")+")");
 h+='<div style="border-top:1px solid var(--line);margin:5px 0"></div>'}
 if(!ro)h+=item("Paste into this folder (Ctrl+V)","xpPaste()",!xpClip||!exploreCurrent);
 if(xpClip)h+='<div class="small" style="padding:4px 12px">Holding: '+esc(xpClip.name)+(xpClip.cut?" (cut)":" (copied)")+'</div>';
@@ -1013,10 +1016,10 @@ if(e.ctrlKey&&e.key.toLowerCase()==="x"&&!inVault(exploreCurrent))xpCopy(true);
 if(e.ctrlKey&&e.key.toLowerCase()==="v"&&!inVault(exploreCurrent))xpPaste()});
 let xpQueue=[],xpShown=0,xpObserver=null;
 const XP_BATCH=120;
-function xpTileHtml(it){const full=it.full_path||it.Path;const q=esc(full).replace(/'/g,"\\'");
+function xpTileHtml(it){const full=it.full_path||it.Path;
 const date=it.ModTime?new Date(it.ModTime).toLocaleDateString("en-US"):"";
-if(xpView==="grid")return '<div class="xp-tile'+(xpSelected===full?" sel":"")+'" onclick="xpSelect(\''+q+'\','+(it.IsDir?"true":"false")+')" ondblclick="exploreOpen(\''+q+'\','+(it.IsDir?"true":"false")+')" oncontextmenu="xpMenu(event,\''+q+'\','+(it.IsDir?"true":"false")+')"><div class="xp-thumb">'+xpThumb(it)+'</div><div class="xp-name">'+esc(it.Name)+'</div><div class="xp-meta">'+(it.IsDir?"Folder":fmtSize(it.Size))+(date?" · "+date:"")+'</div></div>';
-return '<div class="xp-row'+(xpSelected===full?" sel":"")+'" onclick="xpSelect(\''+q+'\','+(it.IsDir?"true":"false")+')" ondblclick="exploreOpen(\''+q+'\','+(it.IsDir?"true":"false")+')" oncontextmenu="xpMenu(event,\''+q+'\','+(it.IsDir?"true":"false")+')"><span style="font-size:22px">'+fileIcon(it.Name,it.IsDir)+'</span><span class="nm">'+esc(it.Name)+'</span><span class="hint">'+date+'</span><span class="hint" style="min-width:80px;text-align:right">'+(it.IsDir?"":fmtSize(it.Size))+'</span></div>'}
+if(xpView==="grid")return '<div class="xp-tile'+(xpSelected===full?" sel":"")+'" onclick="xpSelect('+arg(full)+','+(it.IsDir?"true":"false")+')" ondblclick="exploreOpen('+arg(full)+','+(it.IsDir?"true":"false")+')" oncontextmenu="xpMenu(event,'+arg(full)+','+(it.IsDir?"true":"false")+')"><div class="xp-thumb">'+xpThumb(it)+'</div><div class="xp-name">'+esc(it.Name)+'</div><div class="xp-meta">'+(it.IsDir?"Folder":fmtSize(it.Size))+(date?" · "+date:"")+'</div></div>';
+return '<div class="xp-row'+(xpSelected===full?" sel":"")+'" onclick="xpSelect('+arg(full)+','+(it.IsDir?"true":"false")+')" ondblclick="exploreOpen('+arg(full)+','+(it.IsDir?"true":"false")+')" oncontextmenu="xpMenu(event,'+arg(full)+','+(it.IsDir?"true":"false")+')"><span style="font-size:22px">'+fileIcon(it.Name,it.IsDir)+'</span><span class="nm">'+esc(it.Name)+'</span><span class="hint">'+date+'</span><span class="hint" style="min-width:80px;text-align:right">'+(it.IsDir?"":fmtSize(it.Size))+'</span></div>'}
 function xpAppendBatch(){const box=$("exploreList");const end=Math.min(xpShown+XP_BATCH,xpQueue.length);
 let html="";
 for(let i=xpShown;i<end;i++){const e=xpQueue[i];
@@ -1040,7 +1043,7 @@ const groups={};items.forEach(it=>{const g=xpGroupOf(it);(groups[g]=groups[g]||[
 const order=["Today","Yesterday","This week","This month","Older","Folders and sources"];
 xpQueue=[];order.filter(g=>groups[g]).forEach(g=>{xpQueue.push({group:g});groups[g].forEach(it=>xpQueue.push({item:it}))});
 xpShown=0;$("exploreList").innerHTML="";xpAppendBatch()}
-function previewUrl(path,download){return "/api/explore/"+(download?"download":"preview")+"?path="+encodeURIComponent(path)+"&token="+TOKEN}
+function previewUrl(path,download){return "/api/explore/"+(download?"download":"preview")+"?path="+encodeURIComponent(path)}
 function exploreOpen(path,isDir){if(isDir){exploreGo(path);return}
 const name=path.split(/[\\/]/).pop();const e=name.split(".").pop().toLowerCase();const url=previewUrl(path,false);
 let body="";
@@ -1053,8 +1056,8 @@ else body='<div class="hint">This format cannot be previewed inline yet. Downloa
 $("explorePreview").innerHTML='<div style="font-size:30px">'+fileIcon(name,false)+'</div><h3 style="margin:6px 0;word-break:break-all">'+esc(name)+'</h3>'
 +'<div class="hint" style="word-break:break-all">'+esc(path)+'</div><div style="margin:12px 0">'+body+'</div>'
 +'<div class="row"><a class="btn ghost narrow" style="text-decoration:none;text-align:center" href="'+previewUrl(path,true)+'">Download</a>'
-+'<button class="btn ghost narrow" onclick="useAsPath('+arg(path)+',"source")">Use as source</button>'
-+'<button class="btn ghost narrow" onclick="useAsPath('+arg(path)+',"dest")">Use as destination</button></div>'}
++'<button class="btn ghost narrow" onclick="useAsPath('+arg(path)+','+arg("source")+')">Use as source</button>'
++'<button class="btn ghost narrow" onclick="useAsPath('+arg(path)+','+arg("dest")+')">Use as destination</button></div>'}
 function useAsPath(path,kind){showTab("transfer");
 $(kind==="source"?"source":"dest").value=path;window.scrollTo({top:0,behavior:"smooth"})}
 $("bkDay").innerHTML=Array.from({length:28},(_,i)=>'<option value="'+(i+1)+'">Day '+(i+1)+'</option>').join("");bkFreqChange();bkModeChange();selectProvider('google');loadThisPc();loadStatus();loadAccounts();pollJobs();loadBackups();loadAgentInfo();loadAutostart();loadVault();loadDiscord();loadExploreSources();exploreGo("");const _q=new URLSearchParams(location.search);const _tab=_q.get('tab');if(_tab)gotoTab(_tab);
