@@ -65,7 +65,7 @@ Full model: [SECURITY.md](SECURITY.md).
 
 ## Status
 
-Adam Drivika is in early development, version 0.15.2, and already used daily by its makers. There is no downloadable release package yet; build from source for now. When packages are published they will include checksums, and until builds are code-signed, Windows SmartScreen may warn on first install. A dedicated OAuth client, trademark checks and signed releases are on the road to public launch.
+Adam Drivika is in early development, version 0.15.3, and already used daily by its makers. There is no downloadable release package yet; build from source for now. When packages are published they will include checksums, and until builds are code-signed, Windows SmartScreen may warn on first install. A dedicated OAuth client, trademark checks and signed releases are on the road to public launch.
 
 ## Build from source
 

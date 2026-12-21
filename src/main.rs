@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const VERSION: &str = "0.15.2";
+const VERSION: &str = "0.15.3";
 #[cfg(target_pointer_width = "32")]
 compile_error!("Adam Drivika requires a 64-bit build: the local timezone FFI layout assumes 64-bit pointers.");
 const DEFAULT_PORT: u16 = 18766;
@@ -479,7 +479,7 @@ fn is_remote_path(s: &str) -> bool {
         let name = &s[..idx];
         return name
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.');
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' || c == ',' || c == '=');
     }
     false
 }
@@ -529,7 +529,7 @@ fn normalize_any(path: &str) -> (String, Vec<String>, bool) {
     let raw = path.trim().replace('\\', "/");
     let (prefix, rest, ci) = if is_remote_path(&raw) {
         let idx = raw.find(':').unwrap();
-        (format!("remote:{}:", raw[..idx].to_lowercase()), raw[idx + 1..].to_string(), true)
+        (format!("remote:{}:", raw[..idx].split(',').next().unwrap_or("").to_lowercase()), raw[idx + 1..].to_string(), true)
     } else if raw.len() >= 2 && raw.as_bytes()[1] == b':' && raw.as_bytes()[0].is_ascii_alphabetic() {
         (format!("drive:{}:", (raw.as_bytes()[0] as char).to_ascii_lowercase()), raw[2..].to_string(), true)
     } else if let Some(unc) = raw.strip_prefix("//") {
@@ -2452,6 +2452,39 @@ fn open_browser_url(url: &str) {
         let _ = Command::new("xdg-open").arg(url).spawn();
     }
 }
+
+// Is the program holding this port actually Adam Drivika? Probe without
+// sending the launch code: our server answers a bare GET / with the
+// distinctive missing-session message.
+fn port_is_drivika(port: u16) -> bool {
+    use std::io::{Read, Write};
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) else { return false };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let req = format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n", port);
+    if stream.write_all(req.as_bytes()).is_err() { return false; }
+    let mut buf = [0u8; 4096];
+    let n = stream.read(&mut buf).unwrap_or(0);
+    let text = String::from_utf8_lossy(&buf[..n]);
+    text.contains("Missing session") || text.contains("Adam Drivika")
+}
+fn report_port_busy(port: u16, data_dir: &Path) {
+    let msg = format!(
+        "Adam Drivika could not start: port {} is already used by another program (not Adam Drivika). Close that program, or start Adam Drivika with a different port, for example ADAM_TRANSFER_PORT={}.",
+        port, port.saturating_add(1));
+    eprintln!("{}", msg);
+    let _ = fs::create_dir_all(data_dir);
+    let _ = fs::write(data_dir.join("startup-error.txt"), format!("{}\n", msg));
+    if cfg!(windows) {
+        let ps = format!(
+            "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show('{}','Adam Drivika') | Out-Null",
+            msg.replace('\'', "''"));
+        let _ = command("powershell")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps])
+            .spawn();
+    }
+}
 // Open the already-running instance using the freshest launch code.
 fn open_running_instance(data_dir: &Path, fallback_port: u16, guide: bool) -> bool {
     let code = fs::read_to_string(data_dir.join("launch-code.txt")).unwrap_or_default();
@@ -2459,8 +2492,9 @@ fn open_running_instance(data_dir: &Path, fallback_port: u16, guide: bool) -> bo
     if code.is_empty() { return false; }
     let port = fs::read_to_string(data_dir.join("instance-port.txt")).ok()
         .and_then(|t| t.trim().parse::<u16>().ok()).unwrap_or(fallback_port);
-    // Only open if something actually answers on that port.
-    if TcpStream::connect(("127.0.0.1", port)).is_err() { return false; }
+    // Only open if Adam Drivika itself answers on that port; never hand
+    // the launch code to a foreign program holding the port.
+    if !port_is_drivika(port) { return false; }
     let mut url = format!("http://127.0.0.1:{}/?launch={}", port, code);
     if guide { url.push_str("&guide=auto"); }
     open_browser_url(&url);
@@ -2795,8 +2829,13 @@ fn main() {
     let (listener, port) = match TcpListener::bind((bind_addr.as_str(), base_port)) {
         Ok(l) => (l, base_port),
         Err(_) if !allow_multi => {
-            if !no_browser {
-                open_running_instance(&data_dir, base_port, false);
+            if port_is_drivika(base_port) {
+                if !no_browser {
+                    open_running_instance(&data_dir, base_port, false);
+                }
+            } else {
+                report_port_busy(base_port, &data_dir);
+                std::process::exit(1);
             }
             return;
         }
@@ -2856,6 +2895,9 @@ fn explore_copy_move(shared: &Shared, body: &Json, is_move: bool) -> Result<Stri
         return Err("Source or destination folder is missing.".to_string());
     }
     guard_vault_write(shared, &dest_dir)?;
+    if invalid_dest_syntax(&dest_dir) || invalid_dest_syntax(&source) {
+        return Err("Inline store parameters (name,option=value:) are not allowed here. Use the connected store name.".to_string());
+    }
     if is_move {
         guard_vault_write(shared, &source)?;
     }
@@ -4088,7 +4130,7 @@ fn authorize_path(policy: &AgentPolicy, path: &str) -> Result<(), String> {
         return Err("Path is missing.".to_string());
     }
     if is_remote_path(path) {
-        let name = path.split(':').next().unwrap_or("");
+        let name = path.split(':').next().unwrap_or("").split(',').next().unwrap_or("");
         if policy.allowed_remotes.iter().any(|r| r == "*" || r.eq_ignore_ascii_case(name)) {
             return Ok(());
         }
@@ -4637,6 +4679,18 @@ mod tests {
         assert!(!INDEX_HTML.contains(r"openDriveCard(\''+esc(path)"));
     }
     #[test]
+    fn ui_backup_list_uses_valid_js() {
+        // Regression 0.15.2: .starts_with is Rust, not JavaScript; one
+        // backup profile broke the whole Backup tab list and its buttons.
+        for bad in [".starts_with(", ".ends_with(", ".to_lowercase(", ".trim_start(", ".trim_end("] {
+            assert!(!INDEX_HTML.contains(bad), "invalid JS method {}", bad);
+        }
+        assert!(INDEX_HTML.contains(".startsWith(\"interrupted\")"));
+        for label in ["Run now", "Restore test", "Delete profile"] {
+            assert!(INDEX_HTML.contains(label), "missing {}", label);
+        }
+    }
+    #[test]
     fn vault_blocks_writes_but_not_siblings() {
         let src = "backup-store:MyBackup";
         let tgt = "Y:";
@@ -4783,7 +4837,9 @@ mod tests {
                      "backup-store:Other/../MyBackup/a.txt",
                      "backup-store:MyBackup/./current/../current/a.txt",
                      "backup-store://MyBackup/current/a.txt",
-                     "backup-store://MyBackup"] {
+                     "backup-store://MyBackup",
+                     "backup-store,chunk_size=8M:MyBackup/current/a.txt",
+                     "backup-store,chunk_size=8M:/MyBackup"] {
             assert!(path_in_vault(path, src, "Y:"), "vault: {}", path);
         }
         assert!(path_in_vault("/home/u/./AdamDrivikaVault/a.txt",
